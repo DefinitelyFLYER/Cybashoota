@@ -738,7 +738,10 @@ export default class MenuManager {
         CHANGELOG.forEach((entry, entryIndex) => {
             requiredHeight += lineHeight;
             if (entry.title) {
-                requiredHeight += lineHeight * 1.1;
+                ctx.font = 'italic 18px "VT323", monospace';
+                const titleLines = wrapText(entry.title, textWidth);
+                requiredHeight += titleLines.length * lineHeight + lineHeight * 0.1;
+                ctx.font = this.styleConfig.fonts.infoText;
             }
             entry.notes.forEach((note) => {
                 requiredHeight += wrapText(`- ${note}`, textWidth).length * lineHeight;
@@ -784,8 +787,12 @@ export default class MenuManager {
             if (entry.title) {
                 ctx.fillStyle = '#88c8d0';
                 ctx.font = 'italic 18px "VT323", monospace';
-                ctx.fillText(entry.title, contentX, currentY);
-                currentY += lineHeight * 1.1;
+                const titleLines = wrapText(entry.title, textWidth);
+                titleLines.forEach((line) => {
+                    ctx.fillText(line, contentX, currentY);
+                    currentY += lineHeight;
+                });
+                currentY += lineHeight * 0.1;
                 ctx.font = this.styleConfig.fonts.infoText;
             }
 

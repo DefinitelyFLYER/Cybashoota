@@ -14,7 +14,7 @@ const CHANGELOG = [
     },
     {
         version: 'v0.7.1',
-        title: 'Reworked virus enemies and added some quality of life features',
+        title: 'Reworked virus enemies and added some QoL features',
         date: '28-11-2026',
         notes: [
             'Reworked Virus & Glitched enemy interactions.',
