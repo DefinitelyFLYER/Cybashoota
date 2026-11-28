@@ -584,6 +584,7 @@ export default class AugmentManager {
 
         if (this.ultimateActiveType === 'GHOST' && this.ultimateActiveTimer > 0) {
             ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
             ctx.fillStyle = 'rgba(0, 255, 204, 0.06)';
             ctx.fillRect(0, 0, this.game.canvas.width, this.game.canvas.height);
             ctx.restore();

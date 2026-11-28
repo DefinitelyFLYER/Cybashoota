@@ -1,13 +1,24 @@
-export const CURRENT_VERSION = 'v0.7.1';
+export const CURRENT_VERSION = 'v0.7.2';
 
 const CHANGELOG = [
     {
+        version: 'v0.7.2',
+        title: 'Dynamic camera!',
+        date: '29-11-2026',
+        notes: [
+            "Added a dynamic camera which follows the player smoothly and player's cursor, and added dynamic zoom.",
+            'Added screen shake and new Camera Smoothing & Screen Shake settings.',
+            'Added new effects for player being hit, and particle trails for enemy dash.',
+            'Fixed some bugs that were introduced with new dynamic camera.'
+        ]
+    },
+    {
         version: 'v0.7.1',
-        title: 'VIRUS REWORK & QOL',
+        title: 'Reworked virus enemies and added some quality of life features',
         date: '28-11-2026',
         notes: [
             'Reworked Virus & Glitched enemy interactions.',
-            'Added a new Assault Drone card and a new Auto-Recycle option.',
+            'Added new cool upgrade for Assault Drone.',
             'Added confirmation prompts for overwriting or destroying gear.',
             'Added a Small Text Scale slider and fixed minor UI bugs.',
             'Adjusted Boss HP, spawn pacing, and Scrap-to-XP balance.'

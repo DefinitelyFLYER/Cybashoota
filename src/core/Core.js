@@ -28,6 +28,8 @@ export default class Game {
                 resumeCooldown: true,
                 pauseOnBlur: true,
                 aimAssistStrength: 1,
+                cameraSmoothing: 0.5,
+                screenShake: 1,
                 crosshairColor: '#00ffcc',
                 cursorBorderEnabled: true,
                 cursorBorderColor: '#000',
@@ -133,7 +135,7 @@ export default class Game {
 
     resetGame() {
         const resets = [
-            'player', 'ui', 'projectiles', 'enemies', 'drones', 'powerups',
+            'player', 'camera', 'ui', 'projectiles', 'enemies', 'drones', 'powerups',
             'experience', 'director', 'upgrades', 'particles', 'hack', 'augments', 'synergies'
         ];
 
@@ -282,14 +284,34 @@ export default class Game {
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
         const bg = this.getModule('background');
+        const camera = this.getModule('camera');
+        const player = this.getModule('player');
+        const screenSpaceKeys = new Set(['background', 'menu', 'ui', 'upgrades', 'debug']);
+
+        this.ctx.save();
+        if (camera && player && this.gameState !== 'MENU') {
+            this.ctx.translate(this.center.x + (camera.shakeX || 0), this.center.y + (camera.shakeY || 0));
+            this.ctx.scale(camera.zoom || 1, camera.zoom || 1);
+            this.ctx.translate(
+                -this.center.x + (player.pos.x - camera.x),
+                -this.center.y + (player.pos.y - camera.y)
+            );
+        }
+
         if (bg && bg.draw) bg.draw(this.ctx);
 
         if (this.gameState !== 'MENU') {
             for (const [key, module] of this.modules) {
-                if (module.draw && key !== 'background' && key !== 'menu') {
+                if (module.draw && !screenSpaceKeys.has(key)) {
                     module.draw(this.ctx);
                 }
             }
+        }
+        this.ctx.restore();
+
+        if (this.gameState !== 'MENU') {
+            const ui = this.getModule('ui');
+            if (ui && ui.draw) ui.draw(this.ctx);
         }
 
         const upgrades = this.getModule('upgrades');

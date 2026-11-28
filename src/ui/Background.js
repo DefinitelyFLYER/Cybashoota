@@ -34,6 +34,25 @@
 
         const w = this.game.canvas.width;
         const h = this.game.canvas.height;
+        const camera = this.game.getModule('camera');
+
+        if (camera && this.game.gameState !== 'MENU') {
+            const bounds = camera.getVisibleWorldBounds(this.gridSize * 2);
+            const startX = Math.floor(bounds.left / this.gridSize) * this.gridSize;
+            const startY = Math.floor(bounds.top / this.gridSize) * this.gridSize;
+            const spanW = (bounds.right - startX) + this.gridSize;
+            const spanH = (bounds.bottom - startY) + this.gridSize;
+            const drawX = startX - player.pos.x + this.game.center.x;
+            const drawY = startY - player.pos.y + this.game.center.y;
+
+            ctx.save();
+            const pattern = ctx.createPattern(this.offscreenCanvas, 'repeat');
+            ctx.translate(drawX, drawY);
+            ctx.fillStyle = pattern;
+            ctx.fillRect(0, 0, spanW, spanH);
+            ctx.restore();
+            return;
+        }
 
         const offsetX = ((-player.pos.x % this.gridSize) + this.gridSize) % this.gridSize;
         const offsetY = ((-player.pos.y % this.gridSize) + this.gridSize) % this.gridSize;

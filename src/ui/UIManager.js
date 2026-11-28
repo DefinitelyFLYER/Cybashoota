@@ -3,6 +3,17 @@
         this.score = 0;
         this.highScore = Number(localStorage.getItem('cyberpunk_highscore')) || 0;
         this.notifications = [];
+        this.damageVignette = { active: false, elapsed: 0, attackMs: 150, fadeMs: 600, type: 'hp' };
+    }
+
+    triggerDamageVignette(type = 'hp') {
+        this.damageVignette = {
+            active: true,
+            elapsed: 0,
+            attackMs: type === 'armor' ? 100 : 150,
+            fadeMs: type === 'armor' ? 420 : 600,
+            type
+        };
     }
 
     init(game) {
@@ -133,9 +144,16 @@
     reset() {
         this.score = 0;
         this.notifications = [];
+        this.damageVignette = { active: false, elapsed: 0, attackMs: 150, fadeMs: 600, type: 'hp' };
     }
 
     update(deltaTime) {
+        if (this.damageVignette?.active) {
+            this.damageVignette.elapsed += deltaTime;
+            if (this.damageVignette.elapsed >= this.damageVignette.attackMs + this.damageVignette.fadeMs) {
+                this.damageVignette.active = false;
+            }
+        }
         const step = deltaTime / 16;
         for (let i = this.notifications.length - 1; i >= 0; i--) {
             const n = this.notifications[i];
@@ -422,9 +440,41 @@
         ctx.restore();
     }
 
+    _drawDamageVignette(ctx, w, h) {
+        const v = this.damageVignette;
+        if (!v || !v.active) return;
+
+        const maxAlpha = v.type === 'armor' ? 0.34 : 0.50;
+        let alpha = 0;
+        if (v.elapsed < v.attackMs) {
+            const t = Math.max(0, Math.min(1, v.elapsed / v.attackMs));
+            alpha = maxAlpha * (1 - (1 - t) * (1 - t));
+        } else {
+            const t = Math.max(0, Math.min(1, (v.elapsed - v.attackMs) / v.fadeMs));
+            alpha = maxAlpha * (1 - t) * (1 - t);
+        }
+        if (alpha <= 0.002) return;
+
+        const cx = w * 0.5;
+        const cy = h * 0.5;
+        const innerR = Math.min(w, h) * 0.28;
+        const outerR = Math.hypot(cx, cy);
+        const colorRgb = v.type === 'armor' ? '255, 153, 0' : '255, 20, 45';
+
+        ctx.save();
+        const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+        grad.addColorStop(0, `rgba(${colorRgb}, 0)`);
+        grad.addColorStop(0.65, `rgba(${colorRgb}, ${(alpha * 0.45).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${colorRgb}, ${alpha.toFixed(3)})`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+    }
+
     draw(ctx) {
         const w = this.game.canvas.width;
         const h = this.game.canvas.height;
+        this._drawDamageVignette(ctx, w, h);
         const player = this.game.getModule('player');
         const director = this.game.getModule('director');
         const hack = this.game.getModule('hack');

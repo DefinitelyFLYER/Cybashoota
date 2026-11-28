@@ -13,6 +13,7 @@ import ProjectileManager from './entities/ProjectileManager.js';
 // systems
 import AudioManager from './systems/AudioManager.js';
 import AugmentManager from './systems/AugmentManager.js';
+import Camera from './systems/Camera.js';
 import CodexManager from './systems/CodexManager.js';
 import DebugManager from './systems/DebugManager.js';
 import ExperienceManager from './systems/ExperienceManager.js';
@@ -48,6 +49,7 @@ const player = new Player(window.innerWidth / 2, window.innerHeight / 2);
 game.addModule('player', player);
 game.addModule('augments', new AugmentManager());
 game.addModule('synergies', new SynergyManager());
+game.addModule('camera', new Camera());
 game.addModule('codex', new CodexManager());
 game.addModule('audio', new AudioManager());
 game.addModule('debug', new DebugManager());

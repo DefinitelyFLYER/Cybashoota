@@ -253,14 +253,11 @@ export default class DebugManager {
     equipFullMk3Set(type) {
         const augMgr = this.game?.getModule('augments');
         if (!augMgr) return;
-        for (const slot of AUGMENT_SLOTS) {
+        for (const slot of Object.values(AUGMENT_SLOTS)) {
             const match = AUGMENTS.find(a => a.type === type && a.slot === slot);
             if (match) {
-                augMgr.equipped[slot] = { ...match, tier: 3 };
+                augMgr.equipAugment({ ...match, tier: 3 });
             }
-        }
-        if (typeof augMgr._recalculateSetBonuses === 'function') {
-            augMgr._recalculateSetBonuses();
         }
         this.game?.getModule('synergies')?.evaluateSynergies(true);
         this._renderTabBody();
@@ -288,12 +285,13 @@ export default class DebugManager {
                     if (lbl.includes('4-piece')) {
                         this.equipFullMk3Set(t);
                     } else {
-                        const freeSlots = AUGMENT_SLOTS.filter(s => !augMgr.equipped[s] || augMgr.equipped[s].type !== t).slice(0, 2);
+                        const freeSlots = Object.values(AUGMENT_SLOTS)
+                            .filter(s => !augMgr?.slots?.[s] || augMgr.slots[s].type !== t)
+                            .slice(0, 2);
                         freeSlots.forEach(slot => {
                             const match = AUGMENTS.find(a => a.type === t && a.slot === slot);
-                            if (match) augMgr.equipped[slot] = { ...match, tier: 1 };
+                            if (match) augMgr.equipAugment({ ...match, tier: 1 });
                         });
-                        augMgr._recalculateSetBonuses?.();
                     }
                 }
             }

@@ -520,7 +520,8 @@ export default class UpgradeManager {
         const modal = this.pendingConfirm;
         if (!modal) return;
         const menu = this.game.getModule('menu');
-        const pointer = this.game.getModule('input')?.getPointer();
+        const input = this.game.getModule('input');
+        const pointer = input ? { x: input.mouseX, y: input.mouseY } : (menu?.mousePos || null);
 
         ctx.save();
         ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';

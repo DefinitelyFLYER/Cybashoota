@@ -31,6 +31,11 @@ export default class HackManager {
                         }
                     }
                     this.overloadFlashTimer = 380;
+                    const camera = game.getModule('camera');
+                    if (camera) {
+                        camera.triggerZoomPulse(-0.08);
+                        camera.addShake(0.45);
+                    }
                     if (player && typeof player.triggerShockwave === 'function') {
                         player.triggerShockwave({ maxRadius: 9.5 * (game.UNIT_SIZE || 100), duration: 550, damage: 0, color: '#ff0055' });
                     }
@@ -444,6 +449,7 @@ export default class HackManager {
             const w = this.game.canvas.width;
             const h = this.game.canvas.height;
             ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
             ctx.fillStyle = `rgba(255, 0, 85, ${alpha * 0.55})`;
             ctx.fillRect(0, 0, w, h);
             ctx.strokeStyle = `rgba(0, 255, 204, ${alpha * 1.4})`;

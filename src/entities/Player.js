@@ -285,6 +285,10 @@ export default class Player {
             }
             const audio = this.game?.getModule('audio');
             if (audio) audio.play('armorBlock');
+            const camera = this.game?.getModule('camera');
+            if (camera) camera.addShake(0.24);
+            const ui = this.game?.getModule('ui');
+            if (ui && ui.triggerDamageVignette) ui.triggerDamageVignette('armor');
             const synergyMgr = this.game?.getModule('synergies');
             if (synergyMgr) {
                 synergyMgr.onArmorBroken(this);
@@ -306,6 +310,14 @@ export default class Player {
         this.stats.hp -= finalDamage;
         const audio = this.game?.getModule('audio');
         if (audio) audio.play('playerHit');
+        const particles = this.game?.getModule('particles');
+        if (particles) {
+            particles.emit(this.pos.x, this.pos.y, '#ff2244', 18);
+        }
+        const camera = this.game?.getModule('camera');
+        if (camera) camera.addShake(0.42);
+        const ui = this.game?.getModule('ui');
+        if (ui && ui.triggerDamageVignette) ui.triggerDamageVignette('hp');
         const synergyMgr = this.game?.getModule('synergies');
         if (synergyMgr && synergyMgr.hasSynergy('titan_thorns')) {
             this.triggerShockwave({ maxRadius: 1.8 * (this.game?.UNIT_SIZE || 100), duration: 500, damage: 8, color: '#4488ff' });
@@ -418,9 +430,15 @@ export default class Player {
         }
 
         if (projMgr) {
-            const dx = projMgr.mouseX - this.game.center.x;
-            const dy = projMgr.mouseY - this.game.center.y;
-            this.weaponAngle = Math.atan2(dy, dx);
+            const camera = this.game.getModule('camera');
+            if (camera) {
+                const worldAim = camera.screenToWorld(projMgr.mouseX, projMgr.mouseY);
+                this.weaponAngle = Math.atan2(worldAim.y - this.pos.y, worldAim.x - this.pos.x);
+            } else {
+                const dx = projMgr.mouseX - this.game.center.x;
+                const dy = projMgr.mouseY - this.game.center.y;
+                this.weaponAngle = Math.atan2(dy, dx);
+            }
         }
     }
 

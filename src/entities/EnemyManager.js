@@ -187,8 +187,19 @@ export default class EnemyManager {
             return;
         }
         const stopMargin = 0.8 * unitSize;
-        const innerW = (this.game.canvas.width / 2) - stopMargin;
-        const innerH = (this.game.canvas.height / 2) - stopMargin;
+        const camera = this.game.getModule('camera');
+        const bounds = camera
+            ? camera.getVisibleWorldBounds(0)
+            : {
+                x: player.pos.x,
+                y: player.pos.y,
+                halfW: this.game.canvas.width / 2,
+                halfH: this.game.canvas.height / 2,
+                left: player.pos.x - this.game.canvas.width / 2,
+                right: player.pos.x + this.game.canvas.width / 2,
+                top: player.pos.y - this.game.canvas.height / 2,
+                bottom: player.pos.y + this.game.canvas.height / 2
+            };
         const turboMultiplier = 3;
         const COOLDOWN_TIME = 5000;
         
@@ -210,10 +221,11 @@ export default class EnemyManager {
         const dyP = targetY - e.y;
         const distP = Math.sqrt(dxP * dxP + dyP * dyP);
         
-        const isOutsideView = Math.abs(dxP) > innerW || Math.abs(dyP) > innerH;
+        const isOutsideView = e.x < bounds.left + stopMargin || e.x > bounds.right - stopMargin ||
+                              e.y < bounds.top + stopMargin || e.y > bounds.bottom - stopMargin;
         
-        const isDeepInFog = Math.abs(dxP) > (innerW + TELEPORT_THRESHOLD) || 
-                            Math.abs(dyP) > (innerH + TELEPORT_THRESHOLD);
+        const isDeepInFog = e.x < bounds.left - TELEPORT_THRESHOLD || e.x > bounds.right + TELEPORT_THRESHOLD ||
+                            e.y < bounds.top - TELEPORT_THRESHOLD || e.y > bounds.bottom + TELEPORT_THRESHOLD;
 
         if (e.kbX || e.kbY) {
             e.x += (e.kbX || 0) * deltaTime;
@@ -247,12 +259,14 @@ export default class EnemyManager {
             const dSpeed = e.dasher.dashSpeed;
             e.x += e.dashDirX * dSpeed * scaledDt;
             e.y += e.dashDirY * dSpeed * scaledDt;
+            this._emitDashTrail(e, e.dashDirX, e.dashDirY, deltaTime, false);
             return;
         }
         if (e.bossChargeState === 'dashing') {
             const bSpeed = e.bossConfig?.dashSpeed || 0.78;
             e.x += e.bossChargeDirX * bSpeed * scaledDt;
             e.y += e.bossChargeDirY * bSpeed * scaledDt;
+            this._emitDashTrail(e, e.bossChargeDirX, e.bossChargeDirY, deltaTime, true);
             return;
         }
 
@@ -287,16 +301,16 @@ export default class EnemyManager {
             
             if (isOutsideView && e.turboCooldown <= 0) {
                 if (isDeepInFog && Math.random() < 0.5) {
-                    const margin = 1.0 * unitSize;
-                    const distXP = Math.abs(dxP);
-                    const distYP = Math.abs(dyP);
+                    const margin = Math.max(1.0 * unitSize, (e.size || 0.2 * unitSize) + 1.0 * unitSize);
+                    const dxCam = bounds.x - e.x;
+                    const dyCam = bounds.y - e.y;
 
-                    if (distXP > distYP) {
-                        e.x = player.pos.x + (dxP > 0 ? (innerW + margin) : -(innerW + margin));
-                        e.y = player.pos.y + (Math.random() - 0.5) * (innerH * 2);
+                    if (Math.abs(dxCam) > Math.abs(dyCam)) {
+                        e.x = dxCam > 0 ? (bounds.right + margin) : (bounds.left - margin);
+                        e.y = bounds.y + (Math.random() - 0.5) * (bounds.halfH * 2);
                     } else {
-                        e.y = player.pos.y + (dyP > 0 ? (innerH + margin) : -(innerH + margin));
-                        e.x = player.pos.x + (Math.random() - 0.5) * (innerW * 2);
+                        e.y = dyCam > 0 ? (bounds.bottom + margin) : (bounds.top - margin);
+                        e.x = bounds.x + (Math.random() - 0.5) * (bounds.halfW * 2);
                     }
 
                     const particles = this.game.getModule('particles');
@@ -684,6 +698,37 @@ export default class EnemyManager {
         }
     }
 
+    _emitDashTrail(e, dirX, dirY, deltaTime, isBoss) {
+        const particles = this.game?.getModule('particles');
+        if (!particles) return;
+        e._dashTrailTimer = (e._dashTrailTimer || 0) - deltaTime;
+        if (e._dashTrailTimer > 0) return;
+        e._dashTrailTimer = isBoss ? 22 : 30;
+
+        const size = e.size || 0.25 * (this.game.UNIT_SIZE || 100);
+        const backX = e.x - (dirX || 0) * (size * 0.55);
+        const backY = e.y - (dirY || 0) * (size * 0.55);
+        const perpX = -(dirY || 0);
+        const perpY = dirX || 0;
+        const jitter = (Math.random() - 0.5) * size * 0.65;
+        const px = backX + perpX * jitter;
+        const py = backY + perpY * jitter;
+
+        const isGlitch = e.specialType === 'GLITCHED' || e.isVirusGlitched || e.virus;
+        if (isBoss) {
+            particles.emit(px, py, e.color || '#ff4400', 3);
+            particles.emit(backX, backY, '#ffffff', 1);
+        } else if (isGlitch) {
+            const palette = ['#00ffcc', '#ff00ff', '#ff2266', '#ffff00'];
+            const col = palette[Math.floor(Math.random() * palette.length)];
+            particles.emit(px, py, col, 2);
+        } else {
+            const palette = ['#ff8800', '#ffcc44', '#ff5500'];
+            const col = palette[Math.floor(Math.random() * palette.length)];
+            particles.emit(px, py, col, 2);
+        }
+    }
+
     spawnBoss(bossId, extraHpScale = 1) {
         const baseConfig = ENEMY_TYPES[bossId];
         if (!baseConfig) return null;
@@ -694,11 +739,17 @@ export default class EnemyManager {
 
         const phaseHpMult = director?.currentPhase?.hpMultiplier || 1;
         const phaseSpdMult = director?.currentPhase?.speedMultiplier || 1;
-        const margin = 120;
+        const camera = this.game.getModule('camera');
+        const bounds = camera
+            ? camera.getVisibleWorldBounds(0)
+            : { x: player.pos.x, y: player.pos.y, halfW: this.game.canvas.width / 2, halfH: this.game.canvas.height / 2 };
+        const unitSize = this.game.UNIT_SIZE || 100;
+        const margin = Math.max(1.2 * unitSize, (baseConfig.size || 0.6 * unitSize) + 0.6 * unitSize);
         const angle = Math.random() * Math.PI * 2;
-        const dist = Math.max(this.game.canvas.width, this.game.canvas.height) * 0.55 + margin;
-        const worldX = player.pos.x + Math.cos(angle) * dist;
-        const worldY = player.pos.y + Math.sin(angle) * dist;
+        const dist = Math.hypot(bounds.halfW, bounds.halfH) + margin;
+        const worldX = bounds.x + Math.cos(angle) * dist;
+        const worldY = bounds.y + Math.sin(angle) * dist;
+        if (camera) camera.addShake(0.50);
 
         const bossHp = Math.ceil(baseConfig.hp * Math.max(1, phaseHpMult * 0.65) * extraHpScale);
         const boss = {
@@ -939,20 +990,30 @@ export default class EnemyManager {
         const typeKey = allowedTypes[Math.floor(Math.random() * allowedTypes.length)];
         const baseConfig = ENEMY_TYPES[typeKey];
 
-        const margin = 100;
-        let spawnX;
-        let spawnY;
+        const camera = this.game.getModule('camera');
+        const bounds = camera
+            ? camera.getVisibleWorldBounds(0)
+            : {
+                halfW: this.game.canvas.width / 2,
+                halfH: this.game.canvas.height / 2,
+                left: player.pos.x - center.x,
+                right: player.pos.x - center.x + this.game.canvas.width,
+                top: player.pos.y - center.y,
+                bottom: player.pos.y - center.y + this.game.canvas.height
+            };
+        const unitSize = this.game.UNIT_SIZE || 100;
+        const margin = Math.max(1.0 * unitSize, (baseConfig.size || 0.2 * unitSize) + 0.6 * unitSize);
+        let worldX;
+        let worldY;
         if (Math.random() < 0.5) {
             // Left or right edge
-            spawnX = Math.random() < 0.5 ? -margin : this.game.canvas.width + margin;
-            spawnY = Math.random() * this.game.canvas.height;
+            worldX = Math.random() < 0.5 ? (bounds.left - margin) : (bounds.right + margin);
+            worldY = bounds.top + Math.random() * (bounds.halfH * 2);
         } else {
             // Top or bottom edge
-            spawnX = Math.random() * this.game.canvas.width;
-            spawnY = Math.random() < 0.5 ? -margin : this.game.canvas.height + margin;
+            worldX = bounds.left + Math.random() * (bounds.halfW * 2);
+            worldY = Math.random() < 0.5 ? (bounds.top - margin) : (bounds.bottom + margin);
         }
-        const worldX = spawnX + player.pos.x - center.x;
-        const worldY = spawnY + player.pos.y - center.y;
 
         const spawned = {
             ...baseConfig,
@@ -1097,6 +1158,8 @@ export default class EnemyManager {
             if (e.bossChargeTimer <= 0) {
                 e.bossChargeState = 'dashing';
                 e.bossChargeTimer = cfg.dashTime || 650;
+                const cam = this.game.getModule('camera');
+                if (cam) cam.addShake(0.28);
             }
             return;
         }
@@ -1115,6 +1178,8 @@ export default class EnemyManager {
                 if (particles) particles.emit(e.x, e.y, '#ff00ff', 18);
                 e.x = e.bossBlinkTarget.x;
                 e.y = e.bossBlinkTarget.y;
+                const cam = this.game.getModule('camera');
+                if (cam) cam.addShake(0.32);
                 if (particles) particles.emit(e.x, e.y, '#ff00ff', 22);
                 if (pm) {
                     const baseAngle = e.bossBlinkTarget.angle ?? Math.atan2(player.pos.y - e.y, player.pos.x - e.x);
@@ -1537,12 +1602,15 @@ export default class EnemyManager {
             // Off-screen boss arrow (milestone bosses only)
             const w = this.game.canvas.width;
             const h = this.game.canvas.height;
-            if (e.isBoss && (drawX < 0 || drawX > w || drawY < 0 || drawY > h)) {
-                const ang = Math.atan2(drawY - this.game.center.y, drawX - this.game.center.x);
+            const cam = this.game.getModule('camera');
+            const sPos = cam ? cam.worldToScreen(e.x, e.y, false) : { x: drawX, y: drawY };
+            if (e.isBoss && (sPos.x < 0 || sPos.x > w || sPos.y < 0 || sPos.y > h)) {
+                const ang = Math.atan2(sPos.y - this.game.center.y, sPos.x - this.game.center.x);
                 const pad = 34;
-                const ax = Math.max(pad, Math.min(w - pad, drawX));
-                const ay = Math.max(pad, Math.min(h - pad, drawY));
+                const ax = Math.max(pad, Math.min(w - pad, sPos.x));
+                const ay = Math.max(pad, Math.min(h - pad, sPos.y));
                 ctx.save();
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
                 ctx.translate(ax, ay);
                 ctx.rotate(ang);
                 ctx.fillStyle = e.color || '#ff4400';

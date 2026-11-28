@@ -270,10 +270,13 @@ export default class DroneManager {
             if (projMgr) {
                 const aimX = projMgr.crosshairX ?? projMgr.mouseX;
                 const aimY = projMgr.crosshairY ?? projMgr.mouseY;
-                target = {
-                    x: aimX + player.pos.x - this.game.center.x,
-                    y: aimY + player.pos.y - this.game.center.y
-                };
+                const camera = this.game.getModule('camera');
+                target = camera
+                    ? camera.screenToWorld(aimX, aimY)
+                    : {
+                        x: aimX + player.pos.x - this.game.center.x,
+                        y: aimY + player.pos.y - this.game.center.y
+                    };
             }
         } else {
             const enemyMgr = this.game.getModule('enemies');

@@ -315,9 +315,11 @@ export default class ProjectileManager {
         if (this.gamepadAimX !== 0 || this.gamepadAimY !== 0) {
             baseAngle = Math.atan2(this.gamepadAimY, this.gamepadAimX);
         } else {
-            const worldMouseX = this.mouseX + player.pos.x - this.game.center.x;
-            const worldMouseY = this.mouseY + player.pos.y - this.game.center.y;
-            baseAngle = Math.atan2(worldMouseY - center.y, worldMouseX - center.x);
+            const camera = this.game.getModule('camera');
+            const worldMouse = camera
+                ? camera.screenToWorld(this.mouseX, this.mouseY)
+                : { x: this.mouseX + player.pos.x - this.game.center.x, y: this.mouseY + player.pos.y - this.game.center.y };
+            baseAngle = Math.atan2(worldMouse.y - center.y, worldMouse.x - center.x);
         }
 
         const count = player.getStat('projectileCount'); 

@@ -94,6 +94,28 @@ export const MENU_DEFINITIONS = {
                 },
                 {
                     type: 'section',
+                    label: 'CAMERA'
+                },
+                {
+                    id: 'cameraSmoothing',
+                    type: 'slider',
+                    label: 'Camera Smoothing',
+                    path: ['gameplay', 'cameraSmoothing'],
+                    min: 0,
+                    max: 1,
+                    step: 0.1
+                },
+                {
+                    id: 'screenShake',
+                    type: 'slider',
+                    label: 'Screen Shake',
+                    path: ['gameplay', 'screenShake'],
+                    min: 0,
+                    max: 1,
+                    step: 0.1
+                },
+                {
+                    type: 'section',
                     label: 'CURSOR'
                 },
                 {
