@@ -72,6 +72,8 @@ export default class DroneManager {
             vx: 0,
             vy: 0
         });
+        const achMgr = this.game?.getModule('achievements');
+        if (achMgr) achMgr.checkProgress('active_drones', this.drones.length);
         const codex = this.game?.getModule('codex');
         if (codex) codex.discover('drones', typeId);
         console.log(`Spawned Drone: ${config.name}`);

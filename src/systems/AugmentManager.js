@@ -44,6 +44,8 @@ export default class AugmentManager {
 
         // Scrap & Cyber-Forge terminal state
         this.scrap = 0;
+        this._firstMk3Snapshot = null;
+        this._mk3ReplacedSlots = new Set();
         this.activeForgeTerminal = null;
         this.forgeSpawnTimer = 15000; // First terminal spawns at 60s (75000 - 15000)
         this.forgeSpawnInterval = 75000;
@@ -101,6 +103,8 @@ export default class AugmentManager {
         this._fullNotifyCooldown = 0;
 
         this.scrap = 0;
+        this._firstMk3Snapshot = null;
+        this._mk3ReplacedSlots = new Set();
         this.activeForgeTerminal = null;
         this.forgeSpawnTimer = 15000;
 
@@ -368,6 +372,7 @@ export default class AugmentManager {
         this.scrap -= this.forgeSlotCost;
 
         const storageIndex = this.addToStorage({ ...crafted, tier: 1 });
+        this.game?.getModule('achievements')?.incrementStat('totalForged', 1, 'forge_crafter');
         const audio = this.game?.getModule('audio');
         if (audio) audio.play('forgeCraft');
         const ui = this.game?.getModule('ui');
@@ -839,6 +844,20 @@ export default class AugmentManager {
         this._syncSetBonuses(player);
         this._syncPlayerSlots();
 
+        const achMgr = this.game?.getModule('achievements');
+        if (achMgr) {
+            achMgr.incrementStat('totalFused', 1, 'augment_fuser');
+            if (this.isFullMk3Build()) {
+                achMgr.unlock('full_mk3');
+                if (!this._firstMk3Snapshot) {
+                    this._firstMk3Snapshot = true;
+                    this._mk3ReplacedSlots = new Set();
+                } else if (this._mk3ReplacedSlots && this._mk3ReplacedSlots.size >= 4) {
+                    achMgr.unlock('undecided');
+                }
+            }
+        }
+
         const ui = this.game?.getModule('ui');
         const typeColor = AUGMENT_TYPES[upgradedAug.type]?.color || '#00ffcc';
         if (ui && ui.showNotification) {
@@ -918,6 +937,11 @@ export default class AugmentManager {
         const scrapGained = this.getScrapValue(item);
         this.scrap += scrapGained;
         this.storage[storageIndex] = null;
+        const achMgr = this.game?.getModule('achievements');
+        if (achMgr) {
+            achMgr.incrementStat('totalScrapped', 1, 'scrapper');
+            achMgr.checkProgress('scrap_hoarder', this.scrap);
+        }
 
         const ui = this.game?.getModule('ui');
         if (ui && ui.showNotification) {
@@ -956,6 +980,17 @@ export default class AugmentManager {
         this._recalculateTypeCounts();
         this._syncSetBonuses(player);
         this._syncPlayerSlots();
+
+        const achMgr = this.game?.getModule('achievements');
+        if (achMgr && this.isFullMk3Build()) {
+            achMgr.unlock('full_mk3');
+            if (!this._firstMk3Snapshot) {
+                this._firstMk3Snapshot = true;
+                this._mk3ReplacedSlots = new Set();
+            } else if (this._mk3ReplacedSlots && this._mk3ReplacedSlots.size >= 4) {
+                achMgr.unlock('undecided');
+            }
+        }
         return true;
     }
 
@@ -964,6 +999,10 @@ export default class AugmentManager {
 
         const current = this.slots[slot];
         if (!current) return null;
+        if (this._firstMk3Snapshot) {
+            if (!this._mk3ReplacedSlots) this._mk3ReplacedSlots = new Set();
+            this._mk3ReplacedSlots.add(slot);
+        }
 
         const player = this.game?.getModule('player');
         const applied = this.appliedModifiers[slot];
@@ -1484,6 +1523,14 @@ export default class AugmentManager {
             }
         }
         this.typeCounts = counts;
+        const achMgr = this.game?.getModule('achievements');
+        if (achMgr) {
+            if (counts.STRIKER >= 4) achMgr.unlock('set_striker');
+            if (counts.TITAN >= 4) achMgr.unlock('set_titan');
+            if (counts.GHOST >= 4) achMgr.unlock('set_ghost');
+            if (counts.NETRUNNER >= 4) achMgr.unlock('set_netrunner');
+            achMgr.checkProgress('scrap_hoarder', this.scrap);
+        }
     }
 
     getStoredCount() {

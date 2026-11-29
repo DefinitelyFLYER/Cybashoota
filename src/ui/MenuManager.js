@@ -9,6 +9,7 @@ import { DRONE_TYPES } from '../data/DroneTypes.js';
 import { HACK_DATA } from '../data/HackData.js';
 import { SYNERGIES } from '../data/SynergyData.js';
 import { ENEMY_TYPES, ENEMY_CODEX_IDS, BOSS_CODEX_IDS } from '../data/EnemyTypes.js';
+import { ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES } from '../data/AchievementData.js';
 
 export default class MenuManager {
     constructor() {
@@ -17,6 +18,12 @@ export default class MenuManager {
         this.gameOverButtons = [];
         this.settingsButtons = [];
         this.augmentsButtons = [];
+        this.achievementsButtons = [];
+        this.achievementsCategory = 'ALL';
+        this.achievementsScrollOffset = 0;
+        this.maxAchievementsScrollOffset = 0;
+        this.selectedAchievementId = null;
+        this.achievementsOrigin = null;
         this.settingsTab = 'performance';
         this.settingsOrigin = null;
         this.augmentsOrigin = null;
@@ -211,6 +218,11 @@ export default class MenuManager {
             return;
         }
 
+        if (this.game.achievementsOpen) {
+            this._updateScreenInput(deltaTime, this.achievementsButtons, gamepad);
+            return;
+        }
+
         if (this.game.isGameOver) {
             this._updateScreenInput(deltaTime, this.gameOverButtons, gamepad);
             return;
@@ -230,6 +242,11 @@ export default class MenuManager {
 
         if (this.game.augmentsOpen) {
             this._drawAugmentsMenu(ctx);
+            return;
+        }
+
+        if (this.game.achievementsOpen) {
+            this._drawAchievementsMenu(ctx);
             return;
         }
 
@@ -291,6 +308,7 @@ export default class MenuManager {
         ctx.fillText(text, x + w / 2, y + h / 2);
         ctx.restore();
     }
+
 
     drawPanel(ctx, x, y, w, h, title = '', styleType = 'default', alphaOverride = null) {
         const style = this.styleConfig.panel[styleType] || this.styleConfig.panel.default;
@@ -379,7 +397,9 @@ export default class MenuManager {
             ? this.settingsButtons
             : this.game.augmentsOpen
                 ? this.augmentsButtons
-                : this.game.gameState === 'MENU'
+                : this.game.achievementsOpen
+                    ? this.achievementsButtons
+                    : this.game.gameState === 'MENU'
                     ? this.buttons
                     : this.game.isGameOver
                         ? this.gameOverButtons
@@ -456,7 +476,7 @@ export default class MenuManager {
     }
 
     _isOverlayActive() {
-        return this.game.gameState === 'MENU' || this.game.settingsOpen || this.game.augmentsOpen || this.game.isGameOver || this.game.isPaused;
+        return this.game.gameState === 'MENU' || this.game.settingsOpen || this.game.augmentsOpen || this.game.achievementsOpen || this.game.isGameOver || this.game.isPaused;
     }
 
     _handleMouseMove(e) {
@@ -497,6 +517,11 @@ export default class MenuManager {
         if (this.game.augmentsOpen && (this.augmentsTab === 'loadout' || this.augmentsTab === 'synergies')) {
             this.loadoutScrollOffset += deltaY;
             this.loadoutScrollOffset = Math.max(0, Math.min(this.loadoutScrollOffset, this.maxLoadoutScrollOffset));
+            return;
+        }
+        if (this.game.achievementsOpen) {
+            this.achievementsScrollOffset += deltaY;
+            this.achievementsScrollOffset = Math.max(0, Math.min(this.achievementsScrollOffset, this.maxAchievementsScrollOffset));
             return;
         }
         if (this.game.isGameOver) {
@@ -583,6 +608,12 @@ export default class MenuManager {
         const origin = this.augmentsOrigin;
         this.game.augmentsOpen = false;
         this.augmentsButtons = [];
+        this.achievementsButtons = [];
+        this.achievementsCategory = 'ALL';
+        this.achievementsScrollOffset = 0;
+        this.maxAchievementsScrollOffset = 0;
+        this.selectedAchievementId = null;
+        this.achievementsOrigin = null;
         this.selectedAugmentItem = null;
         this.pendingConfirmModal = null;
         this.augmentsOrigin = null;
@@ -639,6 +670,20 @@ export default class MenuManager {
             this.game.settings.gameplay.suppressedWarnings = {};
         }
         this.game._savePersistentSettings();
+    }
+
+    openAchievementsMenu(origin = 'menu') {
+        this.game.achievementsOpen = true;
+        this.achievementsOrigin = origin;
+        this.achievementsScrollOffset = 0;
+        this.selectedAchievementId = null;
+        this.game?.getModule('achievements')?.syncCodexAchievements?.();
+    }
+
+    closeAchievementsMenu() {
+        this.game.achievementsOpen = false;
+        this.achievementsButtons = [];
+        this.achievementsOrigin = null;
     }
 
     openDifficultyMenu() {
@@ -1039,6 +1084,7 @@ export default class MenuManager {
 
         ctx.restore();
     }
+
 
     _drawSettingsMenu(ctx) {
         const w = this.game.canvas.width;
@@ -1626,6 +1672,12 @@ export default class MenuManager {
         ctx.restore();
 
         this.augmentsButtons = [];
+        this.achievementsButtons = [];
+        this.achievementsCategory = 'ALL';
+        this.achievementsScrollOffset = 0;
+        this.maxAchievementsScrollOffset = 0;
+        this.selectedAchievementId = null;
+        this.achievementsOrigin = null;
 
         if (player && !isMenuCodex) {
             this._drawPauseStatsInfobox(ctx, 40, Math.max(150, h / 2 - 200), player);
@@ -2646,6 +2698,7 @@ export default class MenuManager {
 
         ctx.restore();
     }
+
 
     _drawVictoryModal(ctx) {
         const w = this.game.canvas.width;
@@ -2734,6 +2787,7 @@ export default class MenuManager {
 
         ctx.restore();
     }
+
 
     _drawLoadoutTabContent(ctx, w, h, pointer, player, augmentMgr, innerX, innerY, innerW, topAreaH, inspectorH, wrapCardText) {
         const droneMgr = this.game.getModule('drones');
@@ -3116,6 +3170,11 @@ export default class MenuManager {
                         () => {
                             if (droneMgr && droneMgr.removeDrone(d.id)) {
                                 augmentMgr.scrap += 2;
+                                const achMgr = this.game.getModule('achievements');
+                                if (achMgr) {
+                                    achMgr.incrementStat('totalScrapped', 1, 'scrapper');
+                                    achMgr.checkProgress('scrap_hoarder', augmentMgr.scrap);
+                                }
                                 const ui = this.game.getModule('ui');
                                 if (ui && ui.showNotification) {
                                     ui.showNotification(`DRONE SCRAPPED: +2 CYBER-SCRAP`, '#ff9900');
@@ -3163,6 +3222,11 @@ export default class MenuManager {
                         () => {
                             if (hackMgr && hackMgr.removeHack(hData.id)) {
                                 augmentMgr.scrap += 2;
+                                const achMgr = this.game.getModule('achievements');
+                                if (achMgr) {
+                                    achMgr.incrementStat('totalScrapped', 1, 'scrapper');
+                                    achMgr.checkProgress('scrap_hoarder', augmentMgr.scrap);
+                                }
                                 const ui = this.game.getModule('ui');
                                 if (ui && ui.showNotification) {
                                     ui.showNotification(`HACK SCRAPPED: +2 CYBER-SCRAP`, '#ff9900');
@@ -4135,6 +4199,12 @@ export default class MenuManager {
 
         // Block background buttons while modal is open
         this.augmentsButtons = [];
+        this.achievementsButtons = [];
+        this.achievementsCategory = 'ALL';
+        this.achievementsScrollOffset = 0;
+        this.maxAchievementsScrollOffset = 0;
+        this.selectedAchievementId = null;
+        this.achievementsOrigin = null;
 
         ctx.save();
         ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
@@ -4235,6 +4305,7 @@ export default class MenuManager {
 
         ctx.restore();
     }
+
 
     _formatEnemyCodexStats(cfg) {
         if (!cfg) return '';
@@ -4350,6 +4421,7 @@ export default class MenuManager {
 
         ctx.restore();
     }
+
 
     _drawPauseCountdown(ctx) {
         const seconds = Math.ceil(this.game.pauseResumeCooldownTimer / 1000);
@@ -4361,6 +4433,7 @@ export default class MenuManager {
         ctx.fillText(seconds.toString(), this.game.canvas.width / 2, this.game.canvas.height / 2 + 100);
         ctx.restore();
     }
+
 
     _drawPauseStatsInfobox(ctx, x, y, player) {
         const rowHeight = 22;
@@ -4388,6 +4461,7 @@ export default class MenuManager {
         });
         ctx.restore();
     }
+
 
     _drawGameOverScreen(ctx) {
         const w = this.game.canvas.width;
@@ -4487,6 +4561,9 @@ export default class MenuManager {
         const bossKillsVal = (enemyMgr?.bossKills || 0).toLocaleString();
         const equippedAugs = augMgr?.slots ? Object.values(augMgr.slots).filter(Boolean).length : 0;
 
+        const achMgr = this.game.getModule('achievements');
+        const runAchs = achMgr?.runUnlockedThisRun || [];
+
         const rows = [
             { label: 'STATUS', value: isVictory ? 'VICTORY' : 'DEFEATED', color: isVictory ? '#00ffcc' : '#ff5555' },
             { label: 'DIFFICULTY', value: diff.name, color: diff.color },
@@ -4494,7 +4571,7 @@ export default class MenuManager {
             { label: 'FINAL SCORE', value: `${scoreVal}${ui?.isNewHighScore ? '  (NEW BEST!)' : ''}`, color: ui?.isNewHighScore ? '#ffcc00' : '#ffffff' },
             { label: 'TOTAL DAMAGE DEALT', value: dmgVal, color: '#ff9944' },
             { label: 'ENEMIES / BOSSES', value: `${killsVal}  •  ${bossKillsVal} Bosses`, color: '#ffffff' },
-            { label: 'LEVEL / AUGMENTS', value: `Lv. ${player?.level || 1}  •  ${equippedAugs}/4 Equipped`, color: '#99d8e0' }
+            { label: 'LEVEL / AUGMENTS / ACH', value: `Lv. ${player?.level || 1}  •  ${equippedAugs}/4 Aug  •  ${runAchs.length} Ach`, color: '#99d8e0' }
         ];
 
         let ry = sumY + 52;
@@ -4583,6 +4660,18 @@ export default class MenuManager {
         ctx.strokeRect(listX, listY, listW, listH);
 
         const buildItems = [];
+        for (const a of runAchs) {
+            const tierText = a.maxTier > 1 ? ` T${a.tier}` : '';
+            buildItems.push({
+                kind: 'achievement',
+                id: `${a.id}_${a.tier}`,
+                label: `[ACH] ${a.name}${tierText}`,
+                title: `${a.name}${a.maxTier > 1 ? ` (Tier ${a.tier}/${a.maxTier})` : ''}`,
+                subtitle: `ACHIEVEMENT UNLOCKED • ${a.category}`,
+                color: '#ffcc00',
+                description: a.description
+            });
+        }
         if (synMgr?.activeSynergies) {
             for (const synId of synMgr.activeSynergies) {
                 const s = SYNERGIES.find(x => x.id === synId);
@@ -4720,6 +4809,230 @@ export default class MenuManager {
         }
 
         ctx.restore();
+    }
+
+    _drawAchievementsMenu(ctx) {
+        const w = this.game.canvas.width;
+        const h = this.game.canvas.height;
+        const pointer = this._getPointer() || this.mousePos;
+        const achMgr = this.game.getModule('achievements');
+        this.achievementsButtons = [];
+
+        this.drawPanel(ctx, 0, 0, w, h, '', 'overlay');
+
+        const panelW = Math.min(1120, w - 60);
+        const panelH = Math.min(700, h - 60);
+        const panelX = (w - panelW) / 2;
+        const panelY = (h - panelH) / 2;
+        this.drawPanel(ctx, panelX, panelY, panelW, panelH);
+
+        const counts = achMgr ? achMgr.getCounts() : { unlockedTiers: 0, totalTiers: 0, completedAchievements: 0, totalAchievements: 0 };
+        ctx.save();
+        ctx.fillStyle = '#00ffcc';
+        ctx.font = this.styleConfig.fonts.title;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = '#00ffcc';
+        ctx.fillText('ACHIEVEMENTS', w / 2, panelY + 34);
+        ctx.restore();
+
+        // Overall progress bar
+        const innerX = panelX + 26;
+        const innerW = panelW - 52;
+        const progY = panelY + 62;
+        const progH = 16;
+        const ratio = counts.totalTiers > 0 ? counts.unlockedTiers / counts.totalTiers : 0;
+        ctx.save();
+        ctx.fillStyle = '#071014';
+        ctx.fillRect(innerX, progY, innerW, progH);
+        ctx.fillStyle = '#ffcc00';
+        ctx.fillRect(innerX, progY, innerW * ratio, progH);
+        ctx.strokeStyle = '#24525a';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(innerX, progY, innerW, progH);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 15px "VT323", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+            `TIERS UNLOCKED: ${counts.unlockedTiers} / ${counts.totalTiers} (${Math.round(ratio * 100)}%)   •   COMPLETED: ${counts.completedAchievements} / ${counts.totalAchievements}`,
+            w / 2,
+            progY + progH / 2 + 1
+        );
+        ctx.restore();
+
+        // Category tabs
+        const tabY = progY + 26;
+        const tabH = 30;
+        const tabGap = 8;
+        const tabW = Math.floor((innerW - tabGap * (ACHIEVEMENT_CATEGORIES.length - 1)) / ACHIEVEMENT_CATEGORIES.length);
+        ACHIEVEMENT_CATEGORIES.forEach((cat, idx) => {
+            const tx = innerX + idx * (tabW + tabGap);
+            const active = this.achievementsCategory === cat;
+            const hover = pointer && this._isHovered(pointer, tx, tabY, tabW, tabH);
+            this.drawButton(ctx, tx, tabY, tabW, tabH, cat, hover, active ? 'selectedTab' : 'tab');
+            this.achievementsButtons.push({
+                x: tx,
+                y: tabY,
+                w: tabW,
+                h: tabH,
+                action: () => {
+                    this.achievementsCategory = cat;
+                    this.achievementsScrollOffset = 0;
+                }
+            });
+        });
+
+        // Scrollable Achievement Grid
+        const inspectorH = 128;
+        const backBtnH = 44;
+        const gridY = tabY + tabH + 12;
+        const gridH = Math.max(180, (panelY + panelH - backBtnH - inspectorH - 36) - gridY);
+
+        const list = ACHIEVEMENTS.filter(a => this.achievementsCategory === 'ALL' || a.category === this.achievementsCategory);
+        const cols = 3;
+        const gap = 12;
+        const cardW = Math.floor((innerW - gap * (cols - 1)) / cols);
+        const cardH = 88;
+        const totalRows = Math.ceil(list.length / cols);
+        const contentH = totalRows * (cardH + gap) + 10;
+        this.maxAchievementsScrollOffset = Math.max(0, contentH - gridH);
+        this.achievementsScrollOffset = Math.max(0, Math.min(this.achievementsScrollOffset, this.maxAchievementsScrollOffset));
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(innerX - 2, gridY, innerW + 4, gridH);
+        ctx.clip();
+
+        list.forEach((ach, idx) => {
+            const col = idx % cols;
+            const row = Math.floor(idx / cols);
+            const cx = innerX + col * (cardW + gap);
+            const cy = gridY + row * (cardH + gap) - this.achievementsScrollOffset;
+            if (cy + cardH < gridY || cy > gridY + gridH) return;
+
+            const unlockedTier = achMgr ? achMgr.getUnlockedTier(ach.id) : 0;
+            const maxTier = ach.tiers.length;
+            const isSecretLocked = Boolean(ach.secret && unlockedTier === 0);
+            const isMaxed = unlockedTier >= maxTier;
+            const isSelected = this.selectedAchievementId === ach.id;
+            const isHover = pointer && this._isHovered(pointer, cx, cy, cardW, cardH);
+
+            ctx.fillStyle = isSelected
+                ? 'rgba(18, 34, 42, 0.96)'
+                : (isMaxed ? 'rgba(20, 28, 16, 0.88)' : (unlockedTier > 0 ? 'rgba(10, 22, 26, 0.88)' : 'rgba(6, 10, 14, 0.82)'));
+            ctx.fillRect(cx, cy, cardW, cardH);
+            ctx.strokeStyle = isSelected ? '#ffffff' : (isMaxed ? '#ffcc00' : (unlockedTier > 0 ? '#00ffcc' : (isHover ? '#77aaaa' : '#1f3d42')));
+            ctx.lineWidth = isSelected ? 2 : 1.5;
+            ctx.strokeRect(cx, cy, cardW, cardH);
+
+            ctx.textAlign = 'left';
+            ctx.fillStyle = isSecretLocked ? '#778890' : (isMaxed ? '#ffcc00' : (unlockedTier > 0 ? '#00ffcc' : '#99b8be'));
+            ctx.font = 'bold 20px "VT323", monospace';
+            ctx.fillText(isSecretLocked ? '??? (SECRET)' : ach.name.toUpperCase(), cx + 10, cy + 24);
+
+            // Tier pips
+            for (let t = 1; t <= maxTier; t++) {
+                const px = cx + cardW - 14 - (maxTier - t) * 14;
+                const py = cy + 19;
+                ctx.fillStyle = t <= unlockedTier ? (isMaxed ? '#ffcc00' : '#00ffcc') : '#243a3e';
+                ctx.fillRect(px - 4, py - 4, 8, 8);
+            }
+
+            const nextTierDef = ach.tiers[Math.min(unlockedTier, maxTier - 1)];
+            const descLine = isSecretLocked ? 'Hidden achievement. Discover in combat to reveal.' : (nextTierDef?.description || '');
+            ctx.fillStyle = isSecretLocked ? '#5a6b70' : '#cce4e8';
+            ctx.font = '16px "VT323", monospace';
+            let shortDesc = descLine;
+            while (ctx.measureText(shortDesc).width > cardW - 20 && shortDesc.length > 6) {
+                shortDesc = shortDesc.slice(0, -4) + '...';
+            }
+            ctx.fillText(shortDesc, cx + 10, cy + 48);
+
+            // Progress footer
+            const progVal = achMgr ? achMgr.getProgressValue(ach) : 0;
+            const targetVal = nextTierDef?.target || 1;
+            const footer = isSecretLocked
+                ? 'SECRET • LOCKED'
+                : (isMaxed
+                    ? `COMPLETED (${maxTier}/${maxTier})`
+                    : (ach.statKey ? `PROGRESS: ${Math.floor(progVal).toLocaleString()} / ${targetVal.toLocaleString()}` : `TIER ${unlockedTier}/${maxTier}`));
+            ctx.fillStyle = isMaxed ? '#ffcc00' : '#7ea4ac';
+            ctx.font = 'bold 15px "VT323", monospace';
+            ctx.fillText(footer, cx + 10, cy + 72);
+
+            this.achievementsButtons.push({
+                x: cx,
+                y: cy,
+                w: cardW,
+                h: cardH,
+                action: () => {
+                    this.selectedAchievementId = ach.id;
+                }
+            });
+        });
+        ctx.restore();
+
+        // Bottom Inspector Box
+        const inspY = gridY + gridH + 12;
+        ctx.save();
+        ctx.fillStyle = 'rgba(5, 10, 14, 0.94)';
+        ctx.fillRect(innerX, inspY, innerW, inspectorH);
+        ctx.strokeStyle = '#00ffcc';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(innerX, inspY, innerW, inspectorH);
+
+        const selAch = ACHIEVEMENTS.find(a => a.id === this.selectedAchievementId) || list[0];
+        if (selAch) {
+            const uTier = achMgr ? achMgr.getUnlockedTier(selAch.id) : 0;
+            const secretLocked = Boolean(selAch.secret && uTier === 0);
+            ctx.textAlign = 'left';
+            ctx.fillStyle = secretLocked ? '#778890' : (uTier >= selAch.tiers.length ? '#ffcc00' : '#00ffcc');
+            ctx.font = 'bold 22px "VT323", monospace';
+            ctx.fillText(
+                secretLocked ? '??? (SECRET ACHIEVEMENT)' : `${selAch.name.toUpperCase()}  •  ${selAch.category}  •  TIER ${uTier}/${selAch.tiers.length}`,
+                innerX + 14,
+                inspY + 24
+            );
+
+            if (secretLocked) {
+                ctx.fillStyle = '#889aa0';
+                ctx.font = '18px "VT323", monospace';
+                ctx.fillText('This achievement is hidden until you unlock it during a run.', innerX + 14, inspY + 54);
+            } else {
+                const progVal = achMgr ? Math.floor(achMgr.getProgressValue(selAch)) : 0;
+                const tierRows = selAch.tiers.slice(0, 3);
+                if (selAch.tiers.length > 3) {
+                    const curIdx = Math.min(uTier, selAch.tiers.length - 1);
+                    const startIdx = Math.max(0, Math.min(curIdx - 1, selAch.tiers.length - 3));
+                    tierRows.splice(0, tierRows.length, ...selAch.tiers.slice(startIdx, startIdx + 3));
+                }
+                tierRows.forEach((t, i) => {
+                    const done = uTier >= t.tier;
+                    ctx.fillStyle = done ? '#ffcc00' : '#b8d4da';
+                    ctx.font = '18px "VT323", monospace';
+                    const mark = done ? '[DONE]' : '[    ]';
+                    const statSuffix = selAch.statKey && !done ? ` (${progVal.toLocaleString()}/${t.target.toLocaleString()})` : '';
+                    ctx.fillText(`${mark} Tier ${t.tier}: ${t.description}${statSuffix}`, innerX + 14, inspY + 50 + i * 24);
+                });
+            }
+        }
+        ctx.restore();
+
+        // Back button
+        const backW = 200;
+        const backX = w / 2 - backW / 2;
+        const backY = panelY + panelH - backBtnH - 12;
+        const backHover = pointer && this._isHovered(pointer, backX, backY, backW, backBtnH);
+        this.drawButton(ctx, backX, backY, backW, backBtnH, 'BACK', backHover, 'default');
+        this.achievementsButtons.push({
+            x: backX,
+            y: backY,
+            w: backW,
+            h: backBtnH,
+            action: () => this.closeAchievementsMenu()
+        });
     }
 
     _isHovered(pointer, x, y, w, h) {

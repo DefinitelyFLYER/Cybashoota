@@ -96,6 +96,11 @@ export default class SynergyManager {
                     this.discoveredSynergies.add(syn.id);
                     this._saveDiscovered();
                 }
+                const achMgr = this.game?.getModule('achievements');
+                if (achMgr) {
+                    achMgr.checkProgress('synergies_in_run', this.activeSynergies.size);
+                    achMgr.syncCodexAchievements();
+                }
                 const codex = this.game.getModule('codex');
                 if (codex) codex.discover('synergies', syn.id);
                 if (notify && ui && ui.showNotification) {

@@ -6,7 +6,17 @@ export default class UIManager {
         this.highScore = Number(localStorage.getItem('cyberpunk_highscore')) || 0;
         this.isNewHighScore = false;
         this.notifications = [];
+        this.achievementToasts = [];
         this.damageVignette = { active: false, elapsed: 0, attackMs: 150, fadeMs: 600, type: 'hp' };
+    }
+
+    queueAchievementToast(entry) {
+        if (!entry) return;
+        this.achievementToasts.push({
+            ...entry,
+            timer: 3600,
+            maxTimer: 3600
+        });
     }
 
     triggerDamageVignette(type = 'hp') {
@@ -149,10 +159,26 @@ export default class UIManager {
         this.score = 0;
         this.isNewHighScore = false;
         this.notifications = [];
+        this.achievementToasts = [];
         this.damageVignette = { active: false, elapsed: 0, attackMs: 150, fadeMs: 600, type: 'hp' };
     }
 
+    queueAchievementToast(entry) {
+        if (!entry) return;
+        this.achievementToasts.push({
+            ...entry,
+            timer: 3600,
+            maxTimer: 3600
+        });
+    }
+
     update(deltaTime) {
+        if (this.achievementToasts.length > 0) {
+            this.achievementToasts[0].timer -= deltaTime;
+            if (this.achievementToasts[0].timer <= 0) {
+                this.achievementToasts.shift();
+            }
+        }
         if (this.damageVignette?.active) {
             this.damageVignette.elapsed += deltaTime;
             if (this.damageVignette.elapsed >= this.damageVignette.attackMs + this.damageVignette.fadeMs) {
@@ -649,7 +675,52 @@ export default class UIManager {
         this._drawXpBar(ctx, virtualW);
         this._drawActiveBuffs(ctx, virtualW, virtualH);
         this._drawNotifications(ctx, virtualW, virtualH);
+        this._drawAchievementToast(ctx, virtualW);
 
+        ctx.restore();
+    }
+
+    _drawAchievementToast(ctx, virtualW) {
+        if (!this.achievementToasts || this.achievementToasts.length === 0) return;
+        const toast = this.achievementToasts[0];
+        const elapsed = toast.maxTimer - toast.timer;
+        const fadeIn = Math.min(1, elapsed / 250);
+        const fadeOut = Math.min(1, toast.timer / 350);
+        const alpha = Math.max(0, Math.min(1, Math.min(fadeIn, fadeOut)));
+
+        const boxW = 360;
+        const boxH = 74;
+        const x = virtualW - boxW - 22;
+        const y = 78 + (1 - fadeIn) * -18;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = 'rgba(8, 16, 22, 0.94)';
+        ctx.fillRect(x, y, boxW, boxH);
+        ctx.strokeStyle = '#ffcc00';
+        ctx.lineWidth = 2;
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = '#ffcc00';
+        ctx.strokeRect(x, y, boxW, boxH);
+        ctx.shadowBlur = 0;
+
+        ctx.fillStyle = '#ffcc00';
+        ctx.font = 'bold 16px "VT323", monospace';
+        ctx.textAlign = 'left';
+        const tierLabel = toast.maxTier > 1 ? ` • TIER ${toast.tier}/${toast.maxTier}` : '';
+        ctx.fillText(`ACHIEVEMENT UNLOCKED${tierLabel}`, x + 14, y + 20);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 22px "VT323", monospace';
+        ctx.fillText(toast.name.toUpperCase(), x + 14, y + 43);
+
+        ctx.fillStyle = '#99d8e0';
+        ctx.font = '16px "VT323", monospace';
+        let desc = toast.description || '';
+        while (ctx.measureText(desc).width > boxW - 28 && desc.length > 6) {
+            desc = desc.slice(0, -4) + '...';
+        }
+        ctx.fillText(desc, x + 14, y + 63);
         ctx.restore();
     }
 }

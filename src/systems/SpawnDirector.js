@@ -153,6 +153,14 @@ export default class SpawnDirector {
         const wave = this._resolveWave(seconds);
         const waveTime = Math.max(0, seconds - wave.start);
 
+        const achMgr = this.game?.getModule('achievements');
+        if (achMgr) {
+            achMgr.checkProgress('survive_time', Math.floor(seconds));
+            if (this.isEndless && this.endlessWaveNumber > 0) {
+                achMgr.checkProgress('endless_waves', this.endlessWaveNumber);
+            }
+        }
+
         if (wave.id === 'final_boss_showdown' && !this.finalBossSpawned && enemyMgr) {
             this.finalBossSpawned = true;
             if (typeof enemyMgr.spawnFinalBossDuo === 'function') {

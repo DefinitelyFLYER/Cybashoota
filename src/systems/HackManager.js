@@ -21,14 +21,20 @@ export default class HackManager {
                     const overloadDmg = hasOverloadBarrage ? 10 : 5;
 
                     let fxCount = 0;
+                    let overloadKills = 0;
                     for (const enemy of enemyManager.enemies) {
+                        const wasAlive = (enemy.currentHp || 0) > 0;
                         enemy.currentHp = Math.max(0, (enemy.currentHp || 0) - overloadDmg);
+                        if (wasAlive && enemy.currentHp <= 0) overloadKills++;
                         enemy.speedModifier = 0.3;
                         enemy.hackDebuffTimer = 4000;
                         if (particles && fxCount < 30) {
                             particles.emit(enemy.x, enemy.y, '#ff0055', 6);
                             fxCount++;
                         }
+                    }
+                    if (overloadKills > 0) {
+                        game.getModule('achievements')?.checkProgress('overload_multikill', overloadKills);
                     }
                     this.overloadFlashTimer = 380;
                     const camera = game.getModule('camera');

@@ -355,6 +355,8 @@ export default class Player {
         this.xp -= this.xpNextLevel;
         this.level++;
         this.xpNextLevel = Math.floor(this.xpNextLevel * 1.2 + 50);
+        const achMgr = this.game?.getModule('achievements');
+        if (achMgr) achMgr.checkProgress('reach_level', this.level);
 
         this.triggerShockwave({ maxRadius: 400, duration: 1400, damage: 0, color: '#00ffcc' });
 

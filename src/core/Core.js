@@ -18,6 +18,7 @@ export default class Game {
         this.challengedUnlockKey = 'cyberpunk_unlocked_challenged';
         this.settingsOpen = false;
         this.augmentsOpen = false;
+        this.achievementsOpen = false;
         this.settingsKey = 'cyberpunk_settings';
         this.settings = {
             performance: {
@@ -152,7 +153,7 @@ export default class Game {
     resetGame() {
         const resets = [
             'player', 'camera', 'ui', 'projectiles', 'enemies', 'drones', 'powerups',
-            'experience', 'director', 'upgrades', 'particles', 'hack', 'augments', 'synergies'
+            'experience', 'director', 'upgrades', 'particles', 'hack', 'augments', 'synergies', 'achievements'
         ];
 
         for (const name of resets) {
@@ -167,7 +168,9 @@ export default class Game {
         this.isVictory = false;
         this.victoryModalOpen = false;
         this.justUnlockedChallenged = false;
+        this._victoryCountedForRun = false;
         this.augmentsOpen = false;
+        this.achievementsOpen = false;
         this.pauseResumeCooldownTimer = 0;
         this.isSignalJammed = false;
     }
@@ -513,7 +516,9 @@ export default class Game {
         this.isVictory = false;
         this.victoryModalOpen = false;
         this.justUnlockedChallenged = false;
+        this._victoryCountedForRun = false;
         this.augmentsOpen = false;
+        this.achievementsOpen = false;
     }
 
     isWarningEnabled(key) {
@@ -550,6 +555,18 @@ export default class Game {
         }
     }
 
+    _recordDifficultyVictoryAchievements() {
+        if (this._victoryCountedForRun) return;
+        this._victoryCountedForRun = true;
+        const achMgr = this.getModule('achievements');
+        if (!achMgr) return;
+        achMgr.incrementStat('runsWon', 1, 'runs_completed');
+        if (this.difficulty === 'easy') achMgr.unlock('clear_easy');
+        else if (this.difficulty === 'normal') achMgr.unlock('clear_normal');
+        else if (this.difficulty === 'hard') achMgr.unlock('clear_hard');
+        else if (this.difficulty === 'challenged') achMgr.unlock('unchallenged');
+    }
+
     triggerVictoryModal() {
         if (this.victoryModalOpen || this.isGameOver) return;
         this.victoryModalOpen = true;
@@ -558,6 +575,7 @@ export default class Game {
             this.setChallengedUnlocked(true);
             this.justUnlockedChallenged = true;
         }
+        this._recordDifficultyVictoryAchievements();
     }
 
     continueEndless() {
@@ -574,6 +592,7 @@ export default class Game {
         this.isGameOver = true;
         this.isPaused = true;
         this.augmentsOpen = false;
+        this._recordDifficultyVictoryAchievements();
     }
 
     gameOver() {
@@ -583,6 +602,15 @@ export default class Game {
         this.isPaused = true;
         this.isGameOver = true;
         this.augmentsOpen = false;
+        if (this.isVictory) {
+            this._recordDifficultyVictoryAchievements();
+        }
+        const player = this.getModule('player');
+        const achMgr = this.getModule('achievements');
+        if (achMgr && player?.lastDamageSource) {
+            if (player.lastDamageSource.codexId === 'SQUARE') achMgr.unlock('boom_victim');
+            if (player.lastDamageSource.codexId === 'BOSS_FINAL_TITAN') achMgr.unlock('beam_victim');
+        }
         console.log("Game Over state triggered.");
     }
 }

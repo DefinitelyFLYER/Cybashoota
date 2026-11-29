@@ -635,7 +635,13 @@ export default class EnemyManager {
         }
 
         e.currentHp -= damage;
-        this.totalDamageDealt += Math.max(0, damage);
+        const dmgDone = Math.max(0, damage);
+        this.totalDamageDealt += dmgDone;
+        const achMgr = this.game.getModule('achievements');
+        if (achMgr && dmgDone > 0) {
+            achMgr.incrementStat('totalDamage', dmgDone, 'lifetime_damage');
+            achMgr.checkProgress('single_run_damage', this.totalDamageDealt);
+        }
 
         const augmentMgr = this.game.getModule('augments');
         const triggerExplosiveCrit = p.isCrit && augmentMgr && augmentMgr.hasExplosiveCrits();
@@ -1007,8 +1013,22 @@ export default class EnemyManager {
             }
         }
         this.totalKills += 1;
+        const achMgr = this.game.getModule('achievements');
+        if (achMgr) {
+            achMgr.incrementStat('totalKills', 1, 'lifetime_kills');
+            achMgr.syncCodexAchievements();
+        }
         if (e.isBoss) {
             this.bossKills += 1;
+            if (achMgr) {
+                achMgr.incrementStat('totalBosses', 1, 'lifetime_bosses');
+                if (e.specialType === 'BOSS_WARDEN') achMgr.incrementStat('wardenKills', 1, 'slay_warden');
+                else if (e.specialType === 'BOSS_PHANTOM') achMgr.incrementStat('phantomKills', 1, 'slay_phantom');
+                else if (e.specialType === 'BOSS_OVERMIND') achMgr.incrementStat('overmindKills', 1, 'slay_overmind');
+                if (playerMod && playerMod.stats.hp === 1) {
+                    achMgr.unlock('close_call');
+                }
+            }
             if (particles) particles.emit(e.x, e.y, e.color || '#ffcc00', 40);
             if (audio) audio.play('synergy');
             if (xpMgr) xpMgr.spawnOrb(e.x, e.y, 400, '#ffcc00');
@@ -1044,6 +1064,11 @@ export default class EnemyManager {
                         ui.showNotification(`${(survivor.codexName || 'SURVIVOR').toUpperCase()} EMPOWERED (FULL HEAL)!`, '#ffaa00');
                     }
                 } else if (director && typeof director.onFinalBossDefeated === 'function') {
+                    if (achMgr) {
+                        achMgr.incrementStat('finalDuoKills', 1, 'slay_final_duo');
+                        if (e.specialType === 'BOSS_FINAL_TITAN') achMgr.unlock('titanslayer');
+                        else if (e.specialType === 'BOSS_FINAL_PHANTOM') achMgr.unlock('stormbreaker');
+                    }
                     director.onFinalBossDefeated();
                 }
             }

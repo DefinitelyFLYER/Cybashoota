@@ -293,6 +293,9 @@ export default class UpgradeManager {
             upgrade.onApply(this.droneMods);
             const codex = this.game?.getModule('codex');
             if (codex) codex.discover('droneCards', upgradeId);
+            if (upgradeId === 'independent_projectiles') {
+                this.game?.getModule('achievements')?.unlock('independent_assault');
+            }
         }
     }
 

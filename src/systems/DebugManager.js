@@ -735,6 +735,7 @@ export default class DebugManager {
                         return;
                     }
                     try {
+                        this.game?.getModule('achievements')?.resetAll?.();
                         localStorage.clear();
                     } catch (err) {
                         console.warn('Could not clear localStorage:', err);

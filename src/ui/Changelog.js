@@ -1,6 +1,15 @@
-export const CURRENT_VERSION = 'v0.8.0';
+export const CURRENT_VERSION = 'v0.8.1';
 
 const CHANGELOG = [
+    {
+        version: 'v0.8.1',
+        title: 'ACHIEVEMENTS!',
+        date: '29-11-2026',
+        notes: [
+            'Added new Achievements system.',
+            'Added 37 tiered Achievements.'
+        ]
+    },
     {
         version: 'v0.8.0',
         title: 'PROGRESSION REWORK & DIFFICULTIES!',

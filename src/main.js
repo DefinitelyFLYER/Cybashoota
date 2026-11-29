@@ -11,6 +11,7 @@ import Player from './entities/Player.js';
 import ProjectileManager from './entities/ProjectileManager.js';
 
 // systems
+import AchievementManager from './systems/AchievementManager.js';
 import AudioManager from './systems/AudioManager.js';
 import AugmentManager from './systems/AugmentManager.js';
 import Camera from './systems/Camera.js';
@@ -50,6 +51,7 @@ game.addModule('player', player);
 game.addModule('augments', new AugmentManager());
 game.addModule('synergies', new SynergyManager());
 game.addModule('camera', new Camera());
+game.addModule('achievements', new AchievementManager());
 game.addModule('codex', new CodexManager());
 game.addModule('audio', new AudioManager());
 game.addModule('debug', new DebugManager());

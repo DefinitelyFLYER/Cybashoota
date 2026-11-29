@@ -2,7 +2,8 @@ export const MENU_DEFINITIONS = {
     MAIN_MENU: [
         { id: 'play', text: 'PLAY', action: 'openDifficultyMenu', style: 'default' },
         { id: 'settings', text: 'SETTINGS', action: 'openSettingsMenu', args: ['menu'], style: 'default' },
-        { id: 'codex', text: 'CODEX', action: 'openSynergyCodex', style: 'default' }
+        { id: 'codex', text: 'CODEX', action: 'openSynergyCodex', style: 'default' },
+        { id: 'achievements', text: 'ACHIEVEMENTS', action: 'openAchievementsMenu', args: ['menu'], style: 'default' }
     ],
     SETTINGS_MENU: {
         tabs: [
@@ -318,6 +319,7 @@ export const MENU_DEFINITIONS = {
         { id: 'continue', text: 'CONTINUE', action: 'resumeGame', style: 'default' },
         { id: 'augments', text: 'AUGMENTS', action: 'openAugmentsMenu', args: ['pause'], style: 'default' },
         { id: 'codex', text: 'CODEX', action: 'openSynergyCodex', args: ['pause'], style: 'default' },
+        { id: 'achievements', text: 'ACHIEVEMENTS', action: 'openAchievementsMenu', args: ['pause'], style: 'default' },
         { id: 'settings', text: 'SETTINGS', action: 'openSettingsMenu', args: ['pause'], style: 'default' },
         { id: 'restart', text: 'RESTART', action: 'reloadGame', style: 'default' }
     ],
