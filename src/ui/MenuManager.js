@@ -1,5 +1,6 @@
 ﻿import { getFormattedStats } from '../ui/Infobox.js';
 import CHANGELOG, { CURRENT_VERSION } from '../ui/Changelog.js';
+import { DIFFICULTIES, DIFFICULTY_ORDER, getDifficultyConfig } from '../data/DifficultyData.js';
 import { MENU_DEFINITIONS } from '../data/MenuDefinitions.js';
 import { AUGMENT_SLOTS, AUGMENT_SLOT_LIST, AUGMENT_TYPES, AUGMENT_SET_BONUSES, AUGMENTS } from '../data/AugmentData.js';
 import { UPGRADES } from '../data/UpgradeData.js';
@@ -20,6 +21,8 @@ export default class MenuManager {
         this.settingsOrigin = null;
         this.augmentsOrigin = null;
         this.codexMode = false;
+        this.difficultyMenuOpen = false;
+        this.selectedDifficulty = 'normal';
         this.augmentsTab = 'augments';
         this.codexTab = 'synergies';
         this.selectedAugmentItem = null;
@@ -27,6 +30,10 @@ export default class MenuManager {
         this.loadoutScrollOffset = 0;
         this.maxLoadoutScrollOffset = 0;
         this._lastStorageClick = { index: -1, time: 0 };
+        this._lastStorageRightClick = { index: -1, time: 0 };
+        this.runSummaryScrollOffset = 0;
+        this.maxRunSummaryScrollOffset = 0;
+        this.selectedSummaryItem = null;
         this.mousePos = { x: 0, y: 0 };
         this.isMouseDown = false;
         this.activeSlider = null;
@@ -227,12 +234,25 @@ export default class MenuManager {
         }
 
         if (this.game.gameState === 'MENU') {
-            this._drawMainMenu(ctx);
+            if (this.difficultyMenuOpen) {
+                this._drawDifficultyMenu(ctx);
+            } else {
+                this._drawMainMenu(ctx);
+            }
             return;
         }
 
         if (this.game.isGameOver) {
             this._drawGameOverScreen(ctx);
+            return;
+        }
+
+        if (this.game.victoryModalOpen) {
+            if (this.pendingConfirmModal) {
+                this._drawConfirmModal(ctx, this.game.canvas.width, this.game.canvas.height, this._getPointer() || this.mousePos, 'pauseButtons');
+            } else {
+                this._drawVictoryModal(ctx);
+            }
             return;
         }
 
@@ -479,6 +499,11 @@ export default class MenuManager {
             this.loadoutScrollOffset = Math.max(0, Math.min(this.loadoutScrollOffset, this.maxLoadoutScrollOffset));
             return;
         }
+        if (this.game.isGameOver) {
+            this.runSummaryScrollOffset += deltaY;
+            this.runSummaryScrollOffset = Math.max(0, Math.min(this.runSummaryScrollOffset, this.maxRunSummaryScrollOffset));
+            return;
+        }
         if (this.game.gameState === 'MENU') {
             this.changelogScrollOffset += deltaY;
             this.changelogScrollOffset = Math.max(0, Math.min(this.changelogScrollOffset, this.maxChangelogScrollOffset));
@@ -527,6 +552,8 @@ export default class MenuManager {
         this.game.augmentsOpen = true;
         this.augmentsOrigin = origin;
         this.codexMode = false;
+        this.difficultyMenuOpen = false;
+        this.selectedDifficulty = 'normal';
         this.augmentsTab = 'augments';
         this.codexTab = 'synergies';
         this.selectedAugmentItem = null;
@@ -560,6 +587,8 @@ export default class MenuManager {
         this.pendingConfirmModal = null;
         this.augmentsOrigin = null;
         this.codexMode = false;
+        this.difficultyMenuOpen = false;
+        this.selectedDifficulty = 'normal';
         if (origin === 'gameplay') {
             this.game.resumeGame();
         }
@@ -606,14 +635,38 @@ export default class MenuManager {
             current = current[key];
         }
         current[path[path.length - 1]] = value;
+        if (path[0] === 'gameplay' && path[1] === 'confirmWarnings' && value === true && this.game?.settings?.gameplay) {
+            this.game.settings.gameplay.suppressedWarnings = {};
+        }
         this.game._savePersistentSettings();
     }
 
+    openDifficultyMenu() {
+        this.difficultyMenuOpen = true;
+        this._lockedChallengedNotice = false;
+        const preferred = this.game?.difficulty || this.selectedDifficulty || 'normal';
+        this.selectedDifficulty = (preferred === 'challenged' && !this.game?.isChallengedUnlocked?.()) ? 'normal' : preferred;
+    }
+
+    closeDifficultyMenu() {
+        this.difficultyMenuOpen = false;
+        this._lockedChallengedNotice = false;
+    }
+
     startGame() {
-        this.game.startGame();
+        if (this.selectedDifficulty === 'challenged' && !this.game?.isChallengedUnlocked?.()) {
+            this.selectedDifficulty = 'normal';
+        }
+        this.difficultyMenuOpen = false;
+        this.runSummaryScrollOffset = 0;
+        this.selectedSummaryItem = null;
+        this.game.startGame(this.selectedDifficulty || 'normal');
     }
 
     returnToMainMenu() {
+        this.difficultyMenuOpen = false;
+        this.runSummaryScrollOffset = 0;
+        this.selectedSummaryItem = null;
         this.game.returnToMainMenu();
     }
 
@@ -702,6 +755,180 @@ export default class MenuManager {
         });
 
         this._drawNowPlaying(ctx, w - 28, h - 24, 'right', this.buttons);
+    }
+
+    _drawDifficultyMenu(ctx) {
+        const w = this.game.canvas.width;
+        const h = this.game.canvas.height;
+        const pointer = this._getPointer() || this.mousePos;
+        this.buttons = [];
+
+        this.drawPanel(ctx, 0, 0, w, h, '', 'overlay');
+
+        const panelW = Math.min(960, w - 60);
+        const panelH = Math.min(580, h - 60);
+        const panelX = (w - panelW) / 2;
+        const panelY = (h - panelH) / 2;
+        this.drawPanel(ctx, panelX, panelY, panelW, panelH);
+
+        ctx.save();
+        ctx.fillStyle = '#00ffcc';
+        ctx.font = this.styleConfig.fonts.title || 'bold 42px "VT323", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = '#00ffcc';
+        ctx.fillText('SELECT DIFFICULTY', w / 2, panelY + 44);
+        ctx.restore();
+
+        // 4 Difficulty cards in a row
+        const innerX = panelX + 28;
+        const innerW = panelW - 56;
+        const gap = 16;
+        const cardW = Math.floor((innerW - gap * 3) / 4);
+        const cardH = Math.min(185, Math.floor(panelH * 0.34));
+        const cardsY = panelY + 86;
+
+        DIFFICULTY_ORDER.forEach((diffId, i) => {
+            const d = DIFFICULTIES[diffId];
+            const cx = innerX + i * (cardW + gap);
+            const isLocked = diffId === 'challenged' && !this.game?.isChallengedUnlocked?.();
+            const isSelected = !isLocked && this.selectedDifficulty === diffId;
+            const isHover = pointer && this._isHovered(pointer, cx, cardsY, cardW, cardH);
+
+            ctx.save();
+            ctx.fillStyle = isLocked
+                ? 'rgba(8, 10, 14, 0.72)'
+                : (isSelected
+                    ? 'rgba(18, 30, 38, 0.96)'
+                    : (isHover ? 'rgba(14, 24, 30, 0.90)' : 'rgba(8, 12, 18, 0.85)'));
+            ctx.fillRect(cx, cardsY, cardW, cardH);
+            ctx.strokeStyle = isLocked
+                ? (isHover ? '#ff4466' : '#332228')
+                : (isSelected ? d.color : (isHover ? '#ffffff' : '#24464a'));
+            ctx.lineWidth = isSelected ? 3 : 1.5;
+            if (isSelected) {
+                ctx.shadowBlur = 14;
+                ctx.shadowColor = d.color;
+            }
+            ctx.strokeRect(cx, cardsY, cardW, cardH);
+
+            ctx.fillStyle = isLocked ? '#66555c' : d.color;
+            ctx.font = 'bold 30px "VT323", monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(d.name, cx + cardW / 2, cardsY + 46);
+
+            ctx.fillStyle = isLocked ? '#666670' : '#b8dce2';
+            ctx.font = '18px "VT323", monospace';
+            ctx.fillText(isLocked ? 'Clear HARD to unlock' : d.subtitle, cx + cardW / 2, cardsY + 82);
+
+            ctx.fillStyle = isLocked ? '#ff4466' : (isSelected ? d.color : '#688c92');
+            ctx.font = 'bold 17px "VT323", monospace';
+            ctx.fillText(isLocked ? '[ LOCKED ]' : (isSelected ? '[ SELECTED ]' : 'CLICK TO SELECT'), cx + cardW / 2, cardsY + cardH - 28);
+            ctx.restore();
+
+            this.buttons.push({
+                x: cx,
+                y: cardsY,
+                w: cardW,
+                h: cardH,
+                action: () => {
+                    if (isLocked) {
+                        this._lockedChallengedNotice = true;
+                        return;
+                    }
+                    this._lockedChallengedNotice = false;
+                    this.selectedDifficulty = diffId;
+                }
+            });
+        });
+
+        // Description box underneath (Codex-style inspector)
+        const selected = getDifficultyConfig(this.selectedDifficulty);
+        const descY = cardsY + cardH + 22;
+        const btnH = 52;
+        const descH = Math.max(135, (panelY + panelH - btnH - 42) - descY);
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(6, 12, 16, 0.92)';
+        ctx.fillRect(innerX, descY, innerW, descH);
+        ctx.strokeStyle = this._lockedChallengedNotice ? '#ff4466' : selected.color;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(innerX, descY, innerW, descH);
+
+        ctx.fillStyle = this._lockedChallengedNotice ? '#ff4466' : selected.color;
+        ctx.font = 'bold 26px "VT323", monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(
+            this._lockedChallengedNotice
+                ? 'CHALLENGED - LOCKED'
+                : `${selected.name} - ${selected.subtitle.toUpperCase()}`,
+            innerX + 20,
+            descY + 16
+        );
+
+        ctx.fillStyle = '#e0f4f7';
+        ctx.font = '21px "VT323", monospace';
+        const descText = this._lockedChallengedNotice
+            ? 'Finish the game on HARD difficulty to unlock CHALLENGED mode.'
+            : selected.description;
+        const words = descText.split(' ');
+        const lines = [];
+        let cur = '';
+        for (const word of words) {
+            const test = cur ? `${cur} ${word}` : word;
+            if (ctx.measureText(test).width > innerW - 40 && cur) {
+                lines.push(cur);
+                cur = word;
+            } else {
+                cur = test;
+            }
+        }
+        if (cur) lines.push(cur);
+        lines.slice(0, 3).forEach((line, idx) => {
+            ctx.fillText(line, innerX + 20, descY + 52 + idx * 24);
+        });
+
+        const spawnFreq = `${(1 / selected.spawnRateMult).toFixed(2)}x`;
+        const dmgLabelMap = { easy: 'Lowered', normal: 'Normal', hard: 'Higher', challenged: 'Highest' };
+        const dmgLabel = dmgLabelMap[selected.id] || 'Normal';
+        const xpPct = Math.round((selected.xpMult - 1) * 100);
+        const xpTag = xpPct !== 0 ? `   •   XP: ${xpPct > 0 ? '+' : ''}${xpPct}%` : '';
+        const statsLine = `Enemy HP: ${selected.hpMult}x   •   Speed: ${selected.speedMult}x   •   Spawns: ${spawnFreq}   •   Enemy DMG: ${dmgLabel}${xpTag}${selected.quirks ? '   •   EXTRA QUIRKS' : ''}`;
+        ctx.fillStyle = selected.quirks ? '#ff6688' : '#88c8d0';
+        ctx.font = 'bold 18px "VT323", monospace';
+        ctx.fillText(statsLine, innerX + 20, descY + descH - 32);
+        ctx.restore();
+
+        // Bottom Start Run & Back buttons
+        const btnW = 220;
+        const btnGap = 24;
+        const btnY = panelY + panelH - btnH - 22;
+        const startX = w / 2 - btnW - btnGap / 2;
+        const backX = w / 2 + btnGap / 2;
+
+        const startHover = pointer && this._isHovered(pointer, startX, btnY, btnW, btnH);
+        const backHover = pointer && this._isHovered(pointer, backX, btnY, btnW, btnH);
+
+        this.drawButton(ctx, startX, btnY, btnW, btnH, 'START RUN', startHover, selected.id === 'challenged' ? 'danger' : 'selectedTab');
+        this.buttons.push({
+            x: startX,
+            y: btnY,
+            w: btnW,
+            h: btnH,
+            action: () => this.startGame()
+        });
+
+        this.drawButton(ctx, backX, btnY, btnW, btnH, 'BACK', backHover, 'default');
+        this.buttons.push({
+            x: backX,
+            y: btnY,
+            w: btnW,
+            h: btnH,
+            action: () => this.closeDifficultyMenu()
+        });
     }
 
     _drawChangelogPanel(ctx) {
@@ -1542,7 +1769,9 @@ export default class MenuManager {
         ctx.font = this.styleConfig.fonts.infoTitle;
         ctx.textAlign = 'left';
         ctx.fillText('EQUIPPED SLOTS (BODY)', leftColX, innerY + 16);
-        ctx.fillText(`STORAGE STASH (${augmentMgr.getStoredCount()}/${augmentMgr.maxStorage})`, rightColX, innerY + 16);
+        const stashHeaderText = `STORAGE STASH (${augmentMgr.getStoredCount()}/${augmentMgr.maxStorage})`;
+        ctx.fillText(stashHeaderText, rightColX, innerY + 16);
+        const stashHeaderW = Math.ceil(ctx.measureText(stashHeaderText).width);
 
         ctx.textAlign = 'right';
         ctx.fillStyle = '#ff9900';
@@ -1600,8 +1829,8 @@ export default class MenuManager {
             const xpBtnW = Math.max(160, Math.ceil(ctx.measureText(xpLabel).width) + 22);
             ctx.restore();
             const xpBtnH = 26;
-            const xpBtnX = rightColX + 165;
-            const xpBtnY = innerY - 6;
+            const xpBtnX = rightColX + stashHeaderW + 20;
+            const xpBtnY = innerY + 11 - Math.floor(xpBtnH / 2);
             const canExchange = nearForge && augmentMgr.scrap >= 1;
             const xpHover = canExchange && pointer && this._isHovered(pointer, xpBtnX, xpBtnY, xpBtnW, xpBtnH);
             this.drawButton(
@@ -1726,6 +1955,19 @@ export default class MenuManager {
                         this.selectedAugmentItem = { source: 'equipped', key: slotKey };
                     } else {
                         this.selectedAugmentItem = null;
+                    }
+                },
+                rightAction: () => {
+                    if (!item || !this.game?.settings?.gameplay?.doubleRightClickScrap) return;
+                    const now = Date.now();
+                    const isDoubleRight = this._lastStorageRightClick.index === idx && (now - this._lastStorageRightClick.time) < 380;
+                    this._lastStorageRightClick = { index: idx, time: now };
+                    if (isDoubleRight) {
+                        this._lastStorageRightClick = { index: -1, time: 0 };
+                        augmentMgr.scrapFromStorage(idx);
+                        if (this.selectedAugmentItem?.source === 'storage' && this.selectedAugmentItem?.key === idx) {
+                            this.selectedAugmentItem = null;
+                        }
                     }
                 }
             });
@@ -1872,9 +2114,28 @@ export default class MenuManager {
                             const targetSlot = item.slot;
                             const existing = augmentMgr.getEquippedAugment(targetSlot);
                             const canFuse = existing && existing.id === item.id && (existing.tier || 1) < augmentMgr.maxTier;
-                            if (existing && !canFuse) {
+                            const isSameMaxed = existing && existing.id === item.id && (existing.tier || 1) >= augmentMgr.maxTier;
+                            if (isSameMaxed) {
                                 this._lastStorageClick = { index: -1, time: 0 };
+                                const scrapValue = augmentMgr.getScrapValue(item);
                                 this._requestConfirm(
+                                    'maxedAugmentScrap',
+                                    'ALREADY MAXED OUT!',
+                                    `${existing.name} is already at Mk.III! Scrap this duplicate for +${scrapValue} Cyber-Scrap instead?`,
+                                    `SCRAP (+${scrapValue})`,
+                                    () => {
+                                        augmentMgr.scrapFromStorage(idx);
+                                        this.selectedAugmentItem = null;
+                                    }
+                                );
+                            } else if (existing && !canFuse) {
+                                this._lastStorageClick = { index: -1, time: 0 };
+        this._lastStorageRightClick = { index: -1, time: 0 };
+        this.runSummaryScrollOffset = 0;
+        this.maxRunSummaryScrollOffset = 0;
+        this.selectedSummaryItem = null;
+                                this._requestConfirm(
+                                    'augmentOverwrite',
                                     'OVERWRITE AUGMENT?',
                                     `Installing ${item.name} will permanently destroy ${existing.name} in [${targetSlot.toUpperCase()}].`,
                                     'OVERWRITE',
@@ -1887,12 +2148,29 @@ export default class MenuManager {
                             } else if (augmentMgr.equipFromStorage(idx)) {
                                 this.selectedAugmentItem = { source: 'equipped', key: targetSlot };
                                 this._lastStorageClick = { index: -1, time: 0 };
+        this._lastStorageRightClick = { index: -1, time: 0 };
+        this.runSummaryScrollOffset = 0;
+        this.maxRunSummaryScrollOffset = 0;
+        this.selectedSummaryItem = null;
                             }
                         } else {
                             this.selectedAugmentItem = { source: 'storage', key: idx };
                         }
                     } else {
                         this.selectedAugmentItem = null;
+                    }
+                },
+                rightAction: () => {
+                    if (!item || !this.game?.settings?.gameplay?.doubleRightClickScrap) return;
+                    const now = Date.now();
+                    const isDoubleRight = this._lastStorageRightClick.index === idx && (now - this._lastStorageRightClick.time) < 380;
+                    this._lastStorageRightClick = { index: idx, time: now };
+                    if (isDoubleRight) {
+                        this._lastStorageRightClick = { index: -1, time: 0 };
+                        augmentMgr.scrapFromStorage(idx);
+                        if (this.selectedAugmentItem?.source === 'storage' && this.selectedAugmentItem?.key === idx) {
+                            this.selectedAugmentItem = null;
+                        }
                     }
                 }
             });
@@ -2140,6 +2418,7 @@ export default class MenuManager {
                                 }
                             } else if (existingInSlot) {
                                 this._requestConfirm(
+                                    'augmentOverwrite',
                                     'OVERWRITE AUGMENT?',
                                     `Installing ${selectedAug.name} will permanently destroy ${existingInSlot.name} in [${targetSlot.toUpperCase()}].`,
                                     'OVERWRITE',
@@ -2190,6 +2469,7 @@ export default class MenuManager {
                     h: btnH,
                     action: () => {
                         this._requestConfirm(
+                            'augmentDestroy',
                             'DESTROY AUGMENT?',
                             `Unequipping ${selectedAug.name} from [${slotKey.toUpperCase()}] will permanently destroy it.`,
                             'DESTROY',
@@ -2229,26 +2509,39 @@ export default class MenuManager {
         }
     }
 
-    _requestConfirm(title, message, confirmLabel, onConfirm) {
+    _areWarningsEnabled(warningKey = null) {
+        if (this.game?.isWarningEnabled) {
+            return this.game.isWarningEnabled(warningKey);
+        }
+        return this.game?.settings?.gameplay?.confirmWarnings !== false;
+    }
+
+    _requestConfirm(warningKey, title, message, confirmLabel, onConfirm) {
+        if (!this._areWarningsEnabled(warningKey)) {
+            if (onConfirm) onConfirm();
+            return;
+        }
         this.pendingConfirmModal = {
+            warningKey,
             title,
             message,
             confirmLabel: confirmLabel || 'CONFIRM',
-            onConfirm
+            onConfirm,
+            dontShowAgain: false
         };
     }
 
-    _drawConfirmModal(ctx, w, h, pointer) {
+    _drawConfirmModal(ctx, w, h, pointer, targetList = 'augmentsButtons') {
         if (!this.pendingConfirmModal) return;
         const modal = this.pendingConfirmModal;
-        this.augmentsButtons = [];
+        this[targetList] = [];
 
         ctx.save();
         ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
         ctx.fillRect(0, 0, w, h);
 
         const mw = Math.min(540, w - 40);
-        const mh = 210;
+        const mh = 245;
         const mx = (w - mw) / 2;
         const my = (h - mh) / 2;
 
@@ -2259,10 +2552,10 @@ export default class MenuManager {
         ctx.strokeRect(mx, my, mw, mh);
 
         ctx.fillStyle = '#ff5555';
-        ctx.font = 'bold 26px Orbitron, sans-serif';
+        ctx.font = 'bold 32px "VT323", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(modal.title, w / 2, my + 40);
+        ctx.fillText(modal.title, w / 2, my + 38);
 
         ctx.fillStyle = '#e0f0f5';
         ctx.font = '20px "VT323", monospace';
@@ -2279,15 +2572,45 @@ export default class MenuManager {
             }
         }
         if (cur) lines.push(cur);
-        const startY = my + 82;
+        const startY = my + 78;
         lines.slice(0, 3).forEach((line, i) => {
             ctx.fillText(line, w / 2, startY + i * 24);
+        });
+
+        // "Don't show this again" checkbox row
+        const cbSize = 18;
+        const cbLabel = "Don't show this again";
+        ctx.font = '18px "VT323", monospace';
+        const totalCbW = cbSize + 10 + ctx.measureText(cbLabel).width;
+        const cbX = w / 2 - totalCbW / 2;
+        const cbY = my + mh - 96;
+        const cbHover = pointer && this._isHovered(pointer, cbX - 6, cbY - 6, totalCbW + 12, cbSize + 12);
+
+        ctx.strokeStyle = modal.dontShowAgain ? '#00ffcc' : (cbHover ? '#ffffff' : '#7799a0');
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cbX, cbY, cbSize, cbSize);
+        if (modal.dontShowAgain) {
+            ctx.fillStyle = '#00ffcc';
+            ctx.fillRect(cbX + 4, cbY + 4, cbSize - 8, cbSize - 8);
+        }
+        ctx.fillStyle = cbHover ? '#ffffff' : '#b8d0d6';
+        ctx.textAlign = 'left';
+        ctx.fillText(cbLabel, cbX + cbSize + 10, cbY + cbSize / 2 + 1);
+
+        this[targetList].push({
+            x: cbX - 6,
+            y: cbY - 6,
+            w: totalCbW + 12,
+            h: cbSize + 12,
+            action: () => {
+                modal.dontShowAgain = !modal.dontShowAgain;
+            }
         });
 
         const btnW = 190;
         const btnH = 44;
         const gap = 24;
-        const btnY = my + mh - btnH - 22;
+        const btnY = my + mh - btnH - 20;
         const confirmX = w / 2 - btnW - gap / 2;
         const cancelX = w / 2 + gap / 2;
 
@@ -2295,12 +2618,15 @@ export default class MenuManager {
         const cancelHover = pointer && this._isHovered(pointer, cancelX, btnY, btnW, btnH);
 
         this.drawButton(ctx, confirmX, btnY, btnW, btnH, modal.confirmLabel, confirmHover, 'danger');
-        this.augmentsButtons.push({
+        this[targetList].push({
             x: confirmX,
             y: btnY,
             w: btnW,
             h: btnH,
             action: () => {
+                if (modal.dontShowAgain && modal.warningKey && this.game?.suppressWarning) {
+                    this.game.suppressWarning(modal.warningKey);
+                }
                 const cb = modal.onConfirm;
                 this.pendingConfirmModal = null;
                 if (cb) cb();
@@ -2308,13 +2634,101 @@ export default class MenuManager {
         });
 
         this.drawButton(ctx, cancelX, btnY, btnW, btnH, 'CANCEL', cancelHover, 'default');
-        this.augmentsButtons.push({
+        this[targetList].push({
             x: cancelX,
             y: btnY,
             w: btnW,
             h: btnH,
             action: () => {
                 this.pendingConfirmModal = null;
+            }
+        });
+
+        ctx.restore();
+    }
+
+    _drawVictoryModal(ctx) {
+        const w = this.game.canvas.width;
+        const h = this.game.canvas.height;
+        const pointer = this._getPointer() || this.mousePos;
+        this.pauseButtons = [];
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.80)';
+        ctx.fillRect(0, 0, w, h);
+
+        const mw = Math.min(600, w - 40);
+        const mh = this.game.justUnlockedChallenged ? 310 : 270;
+        const mx = (w - mw) / 2;
+        const my = (h - mh) / 2;
+
+        ctx.fillStyle = 'rgba(8, 16, 22, 0.98)';
+        ctx.fillRect(mx, my, mw, mh);
+        ctx.strokeStyle = '#00ffcc';
+        ctx.lineWidth = 2.5;
+        ctx.shadowBlur = 16;
+        ctx.shadowColor = '#00ffcc';
+        ctx.strokeRect(mx, my, mw, mh);
+        ctx.shadowBlur = 0;
+
+        ctx.fillStyle = '#00ffcc';
+        ctx.font = 'bold 38px "VT323", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('SIMULATION CLEARED!', w / 2, my + 44);
+
+        let textY = my + 90;
+        if (this.game.justUnlockedChallenged) {
+            ctx.fillStyle = 'rgba(255, 34, 85, 0.16)';
+            ctx.fillRect(mx + 34, textY - 18, mw - 68, 36);
+            ctx.strokeStyle = '#ff2255';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(mx + 34, textY - 18, mw - 68, 36);
+            ctx.fillStyle = '#ff5577';
+            ctx.font = 'bold 22px "VT323", monospace';
+            ctx.fillText('CHALLENGED MODE UNLOCKED!', w / 2, textY);
+            textY += 48;
+        }
+
+        ctx.fillStyle = '#e0f4f7';
+        ctx.font = '21px "VT323", monospace';
+        ctx.fillText('You survived all waves!', w / 2, textY);
+        ctx.fillStyle = '#99c8d0';
+        ctx.fillText('Continue into Endless Mode, or finish your run now?', w / 2, textY + 28);
+
+        const btnW = 230;
+        const btnH = 48;
+        const gap = 22;
+        const btnY = my + mh - btnH - 24;
+        const endlessX = w / 2 - btnW - gap / 2;
+        const finishX = w / 2 + gap / 2;
+
+        const endlessHover = pointer && this._isHovered(pointer, endlessX, btnY, btnW, btnH);
+        const finishHover = pointer && this._isHovered(pointer, finishX, btnY, btnW, btnH);
+
+        this.drawButton(ctx, endlessX, btnY, btnW, btnH, 'ENTER ENDLESS', endlessHover, 'selectedTab');
+        this.pauseButtons.push({
+            x: endlessX,
+            y: btnY,
+            w: btnW,
+            h: btnH,
+            action: () => this.game.continueEndless()
+        });
+
+        this.drawButton(ctx, finishX, btnY, btnW, btnH, 'FINISH RUN', finishHover, 'danger');
+        this.pauseButtons.push({
+            x: finishX,
+            y: btnY,
+            w: btnW,
+            h: btnH,
+            action: () => {
+                this._requestConfirm(
+                    'finishRun',
+                    'FINISH RUN?',
+                    'Finishing now will end this run as a Victory and open your Run Summary.',
+                    'FINISH RUN',
+                    () => this.game.finishRunAsVictory()
+                );
             }
         });
 
@@ -2695,6 +3109,7 @@ export default class MenuManager {
                 h: btnH,
                 action: () => {
                     this._requestConfirm(
+                        'scrapDrone',
                         'DESTROY DRONE?',
                         `Scrapping ${d.name} will permanently destroy it and grant +2 Cyber-Scrap.`,
                         'DESTROY (+2)',
@@ -2741,6 +3156,7 @@ export default class MenuManager {
                 h: btnH,
                 action: () => {
                     this._requestConfirm(
+                        'scrapHack',
                         'DESTROY HACK?',
                         `Scrapping ${hData.name} will permanently destroy it and grant +2 Cyber-Scrap.`,
                         'DESTROY (+2)',
@@ -3976,45 +4392,334 @@ export default class MenuManager {
     _drawGameOverScreen(ctx) {
         const w = this.game.canvas.width;
         const h = this.game.canvas.height;
+        const pointer = this._getPointer() || this.mousePos;
+        const isVictory = Boolean(this.game.isVictory);
+        const titleColor = isVictory ? '#00ffcc' : this.styleConfig.colors.accent;
+        const titleText = isVictory ? 'SIMULATION CLEARED!' : 'CRITICAL FAILURE';
 
         this.drawPanel(ctx, 0, 0, w, h, '', 'overlay');
 
         ctx.save();
-        ctx.fillStyle = this.styleConfig.colors.accent;
+        ctx.fillStyle = titleColor;
         ctx.font = this.styleConfig.fonts.title;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.shadowBlur = 20;
-        ctx.shadowColor = this.styleConfig.colors.accent;
-        ctx.fillText('CRITICAL FAILURE', w / 2, 120);
+        ctx.shadowColor = titleColor;
+        ctx.fillText(titleText, w / 2, 72);
         ctx.restore();
 
         const ui = this.game.getModule('ui');
-        ctx.save();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '24px "VT323", monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`FINAL SCORE: ${ui ? ui.score : 0}`, w / 2, 180);
-        ctx.restore();
-
         const player = this.game.getModule('player');
+        const director = this.game.getModule('director');
+        const enemyMgr = this.game.getModule('enemies');
+        const droneMgr = this.game.getModule('drones');
+        const hackMgr = this.game.getModule('hack');
+        const synMgr = this.game.getModule('synergies');
+        const augMgr = this.game.getModule('augments');
+        const upgMgr = this.game.getModule('upgrades');
+        const diff = this.game.getDifficulty ? this.game.getDifficulty() : { name: 'NORMAL', color: '#00ffcc' };
+
         if (player) {
             this._drawPauseStatsInfobox(ctx, 40, h / 2 - 200, player);
         }
 
         const btnWidth = 260;
-        const btnHeight = 64;
+        const btnHeight = 60;
         const btnX = w - btnWidth - 40;
-        const btnY = h / 2 - btnHeight - 10;
+        const canContinueEndless = isVictory && (player?.stats?.hp || 0) > 0;
+        const btnY = h / 2 - (canContinueEndless ? btnHeight * 1.4 : btnHeight) - 10;
 
-        this.gameOverButtons = this.renderMenu(ctx, 'GAME_OVER_MENU', {
+        this.gameOverButtons = [];
+
+        if (canContinueEndless) {
+            const contHover = pointer && this._isHovered(pointer, btnX, btnY, btnWidth, btnHeight);
+            this.drawButton(ctx, btnX, btnY, btnWidth, btnHeight, 'CONTINUE (ENDLESS)', contHover, 'selectedTab');
+            this.gameOverButtons.push({
+                x: btnX,
+                y: btnY,
+                w: btnWidth,
+                h: btnHeight,
+                action: () => {
+                    this.runSummaryScrollOffset = 0;
+                    this.selectedSummaryItem = null;
+                    this.game.continueEndless();
+                }
+            });
+        }
+
+        const menuBtnStartY = canContinueEndless ? (btnY + btnHeight + 20) : btnY;
+        const standardButtons = this.renderMenu(ctx, 'GAME_OVER_MENU', {
             startX: btnX,
-            startY: btnY,
+            startY: menuBtnStartY,
             width: btnWidth,
             itemHeight: btnHeight,
-            spacing: 24,
-            pointer: this._getPointer()
+            spacing: 20,
+            pointer
         });
+        this.gameOverButtons.push(...standardButtons);
+
+        // Shared Interactive Run Summary panel in center
+        const sumW = Math.min(620, Math.max(420, w - 580));
+        const sumH = Math.min(620, h - 140);
+        const sumX = (w - sumW) / 2;
+        const sumY = 114;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(6, 12, 18, 0.92)';
+        ctx.fillRect(sumX, sumY, sumW, sumH);
+        ctx.strokeStyle = titleColor;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(sumX, sumY, sumW, sumH);
+
+        ctx.fillStyle = titleColor;
+        ctx.font = 'bold 26px "VT323", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('RUN SUMMARY', sumX + sumW / 2, sumY + 26);
+
+        const totalSec = Math.floor((director?.gameTime || 0) / 1000);
+        const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+        const ss = String(totalSec % 60).padStart(2, '0');
+        const waveName = director ? director.getPhaseName() : 'Wave 1';
+        const scoreVal = ui ? ui.score.toLocaleString() : '0';
+        const dmgVal = Math.round(enemyMgr?.totalDamageDealt || 0).toLocaleString();
+        const killsVal = (enemyMgr?.totalKills || 0).toLocaleString();
+        const bossKillsVal = (enemyMgr?.bossKills || 0).toLocaleString();
+        const equippedAugs = augMgr?.slots ? Object.values(augMgr.slots).filter(Boolean).length : 0;
+
+        const rows = [
+            { label: 'STATUS', value: isVictory ? 'VICTORY' : 'DEFEATED', color: isVictory ? '#00ffcc' : '#ff5555' },
+            { label: 'DIFFICULTY', value: diff.name, color: diff.color },
+            { label: 'TIME / WAVE', value: `${mm}:${ss}  •  ${waveName}`, color: '#ffffff' },
+            { label: 'FINAL SCORE', value: `${scoreVal}${ui?.isNewHighScore ? '  (NEW BEST!)' : ''}`, color: ui?.isNewHighScore ? '#ffcc00' : '#ffffff' },
+            { label: 'TOTAL DAMAGE DEALT', value: dmgVal, color: '#ff9944' },
+            { label: 'ENEMIES / BOSSES', value: `${killsVal}  •  ${bossKillsVal} Bosses`, color: '#ffffff' },
+            { label: 'LEVEL / AUGMENTS', value: `Lv. ${player?.level || 1}  •  ${equippedAugs}/4 Equipped`, color: '#99d8e0' }
+        ];
+
+        let ry = sumY + 52;
+        rows.forEach((r) => {
+            ctx.font = '18px "VT323", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#88b4bc';
+            ctx.fillText(r.label, sumX + 18, ry);
+            ctx.textAlign = 'right';
+            ctx.fillStyle = r.color;
+            ctx.fillText(r.value, sumX + sumW - 18, ry);
+            ry += 23;
+        });
+
+        // Killed By (shown whenever HP hit 0, even in Endless victory)
+        const killer = (player?.stats?.hp || 0) <= 0 ? player?.lastDamageSource : null;
+        if (killer) {
+            const enemyDef = ENEMY_TYPES[killer.codexId] || null;
+            const killerName = (enemyDef?.codexName || killer.name || killer.codexId || 'UNKNOWN').toUpperCase();
+            const killerColor = enemyDef?.color || killer.color || '#ff4455';
+            const killW = sumW - 36;
+            const killH = 26;
+            const killX = sumX + 18;
+            const killY = ry - 8;
+            const isSel = this.selectedSummaryItem?.kind === 'enemy' && this.selectedSummaryItem?.id === killer.codexId;
+            const isHov = pointer && this._isHovered(pointer, killX, killY, killW, killH);
+
+            ctx.fillStyle = isSel ? 'rgba(255, 50, 80, 0.24)' : (isHov ? 'rgba(255, 50, 80, 0.14)' : 'rgba(255, 30, 60, 0.08)');
+            ctx.fillRect(killX, killY, killW, killH);
+            ctx.strokeStyle = isSel ? '#ffffff' : killerColor;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(killX, killY, killW, killH);
+            ctx.font = 'bold 18px "VT323", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#ff7788';
+            ctx.fillText('KILLED BY:', killX + 8, killY + 18);
+            ctx.textAlign = 'right';
+            ctx.fillStyle = killerColor;
+            ctx.fillText(`${killerName}  (CLICK TO INSPECT)`, killX + killW - 8, killY + 18);
+
+            this.gameOverButtons.push({
+                x: killX,
+                y: killY,
+                w: killW,
+                h: killH,
+                action: () => {
+                    const codexMgr = this.game.getModule('codex');
+                    const tier = codexMgr ? codexMgr.getEnemyTier(killer.codexId) : 0;
+                    const typeTag = enemyDef?.isBoss ? 'BOSS THREAT' : 'HOSTILE UNIT';
+                    let desc = '??? (Not yet discovered in Codex - defeat more to unlock intel.)';
+                    let sub = `${typeTag} • CODEX LOCKED (0/3)`;
+                    if (tier === 1) {
+                        desc = 'Basic Codex entry unlocked. Defeat more units to unlock full tactical intel.';
+                        sub = `${typeTag} • CODEX TIER 1/3`;
+                    } else if (tier >= 2) {
+                        desc = enemyDef?.codexDescription || 'Hostile unit that delivered the fatal blow.';
+                        if (tier >= 3 && enemyDef) {
+                            desc += ` [HP: ${enemyDef.hp} • SPD: ${enemyDef.speed}]`;
+                        }
+                        sub = `${typeTag} • CODEX TIER ${tier}/3`;
+                    }
+                    this.selectedSummaryItem = {
+                        kind: 'enemy',
+                        id: killer.codexId,
+                        title: tier >= 1 ? killerName : '???',
+                        color: tier >= 1 ? killerColor : '#778c8f',
+                        subtitle: sub,
+                        description: desc
+                    };
+                }
+            });
+            ry += 28;
+        }
+
+        // Scrollable Build Items (Cards, Drones, Hacks, Synergies)
+        const inspectorH = 96;
+        const listX = sumX + 18;
+        const listY = ry + 4;
+        const listW = sumW - 36;
+        const listH = Math.max(90, (sumY + sumH - inspectorH - 16) - listY);
+
+        ctx.fillStyle = 'rgba(4, 8, 12, 0.9)';
+        ctx.fillRect(listX, listY, listW, listH);
+        ctx.strokeStyle = '#1f4447';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(listX, listY, listW, listH);
+
+        const buildItems = [];
+        if (synMgr?.activeSynergies) {
+            for (const synId of synMgr.activeSynergies) {
+                const s = SYNERGIES.find(x => x.id === synId);
+                if (s) buildItems.push({ kind: 'synergy', id: s.id, label: `[SYN] ${s.name}`, title: s.name, subtitle: 'SYNERGY', color: s.color || '#ffcc00', description: s.description });
+            }
+        }
+        if (droneMgr?.drones) {
+            for (const d of droneMgr.drones) {
+                const def = DRONE_TYPES[d.id];
+                buildItems.push({ kind: 'drone', id: d.id, label: `[DRONE] ${d.name}`, title: d.name, subtitle: def?.role || 'AUTONOMOUS DRONE', color: d.color || '#00ffcc', description: def?.description || 'Autonomous combat drone.' });
+            }
+        }
+        if (hackMgr?.unlockedHacks) {
+            for (const hId of hackMgr.unlockedHacks) {
+                const hDef = HACK_DATA[hId];
+                const upg = UPGRADES.find(u => u.unlockHackId === hId);
+                if (hDef) buildItems.push({ kind: 'hack', id: hId, label: `[HACK] ${hDef.name}`, title: hDef.name, subtitle: 'ACTIVE HACK', color: '#bc00ff', description: upg?.description || 'Active cyberware hack ability.' });
+            }
+        }
+        if (upgMgr?.inventory) {
+            for (const [uId, count] of Object.entries(upgMgr.inventory)) {
+                if (!count) continue;
+                const u = UPGRADES.find(x => x.id === uId);
+                if (u && !u.unlockHackId) {
+                    buildItems.push({ kind: 'card', id: u.id, label: `${u.name}${count > 1 ? ` x${count}` : ''}`, title: u.name, subtitle: `PLAYER CARD • ${u.rarity}`, color: '#00ffcc', description: u.description });
+                }
+            }
+        }
+        if (upgMgr?.droneUpgradeInventory) {
+            for (const [duId, count] of Object.entries(upgMgr.droneUpgradeInventory)) {
+                if (!count) continue;
+                const du = DRONE_UPGRADES.find(x => x.id === duId);
+                if (du) {
+                    buildItems.push({ kind: 'droneCard', id: du.id, label: `${du.name}${count > 1 ? ` x${count}` : ''}`, title: du.name, subtitle: `DRONE CARD • ${du.rarity}`, color: '#ff55ff', description: du.description });
+                }
+            }
+        }
+
+        const chipH = 26;
+        const chipGap = 6;
+        const cols = 2;
+        const chipW = Math.floor((listW - 16 - chipGap) / cols);
+        const totalRows = Math.ceil(buildItems.length / cols);
+        const contentH = totalRows * (chipH + chipGap) + 12;
+        this.maxRunSummaryScrollOffset = Math.max(0, contentH - listH);
+        this.runSummaryScrollOffset = Math.max(0, Math.min(this.runSummaryScrollOffset, this.maxRunSummaryScrollOffset));
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(listX + 2, listY + 2, listW - 4, listH - 4);
+        ctx.clip();
+
+        if (buildItems.length === 0) {
+            ctx.fillStyle = '#668890';
+            ctx.font = '18px "VT323", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('No cards, drones, hacks, or synergies acquired. (Scrollable when populated)', listX + listW / 2, listY + listH / 2);
+        } else {
+            buildItems.forEach((item, idx) => {
+                const col = idx % cols;
+                const row = Math.floor(idx / cols);
+                const cx = listX + 8 + col * (chipW + chipGap);
+                const cy = listY + 8 + row * (chipH + chipGap) - this.runSummaryScrollOffset;
+                if (cy + chipH < listY || cy > listY + listH) return;
+
+                const isSel = this.selectedSummaryItem?.kind === item.kind && this.selectedSummaryItem?.id === item.id;
+                const isHov = pointer && this._isHovered(pointer, cx, cy, chipW, chipH);
+
+                ctx.fillStyle = isSel ? 'rgba(0, 255, 204, 0.16)' : (isHov ? 'rgba(255, 255, 255, 0.08)' : 'rgba(10, 18, 22, 0.85)');
+                ctx.fillRect(cx, cy, chipW, chipH);
+                ctx.strokeStyle = isSel ? '#ffffff' : item.color;
+                ctx.lineWidth = isSel ? 1.5 : 1;
+                ctx.strokeRect(cx, cy, chipW, chipH);
+
+                ctx.fillStyle = item.color;
+                ctx.font = '17px "VT323", monospace';
+                ctx.textAlign = 'left';
+                let lbl = item.label;
+                while (ctx.measureText(lbl).width > chipW - 12 && lbl.length > 4) {
+                    lbl = lbl.slice(0, -4) + '...';
+                }
+                ctx.fillText(lbl, cx + 6, cy + 18);
+
+                this.gameOverButtons.push({
+                    x: cx,
+                    y: cy,
+                    w: chipW,
+                    h: chipH,
+                    action: () => {
+                        this.selectedSummaryItem = item;
+                    }
+                });
+            });
+        }
+        ctx.restore();
+
+        // Bottom Inspector Box inside Run Summary
+        const inspY = sumY + sumH - inspectorH - 8;
+        ctx.fillStyle = 'rgba(5, 10, 14, 0.95)';
+        ctx.fillRect(listX, inspY, listW, inspectorH);
+        ctx.strokeStyle = this.selectedSummaryItem?.color || '#285258';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(listX, inspY, listW, inspectorH);
+
+        if (this.selectedSummaryItem) {
+            const sel = this.selectedSummaryItem;
+            ctx.fillStyle = sel.color || '#00ffcc';
+            ctx.font = 'bold 20px "VT323", monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(`${sel.title}  (${sel.subtitle})`, listX + 12, inspY + 22);
+
+            ctx.fillStyle = '#e0f4f7';
+            ctx.font = '18px "VT323", monospace';
+            const words = (sel.description || '').split(' ');
+            const lines = [];
+            let cur = '';
+            for (const word of words) {
+                const test = cur ? `${cur} ${word}` : word;
+                if (ctx.measureText(test).width > listW - 24 && cur) {
+                    lines.push(cur);
+                    cur = word;
+                } else {
+                    cur = test;
+                }
+            }
+            if (cur) lines.push(cur);
+            lines.slice(0, 3).forEach((ln, i) => {
+                ctx.fillText(ln, listX + 12, inspY + 46 + i * 20);
+            });
+        } else {
+            ctx.fillStyle = '#779ca2';
+            ctx.font = '18px "VT323", monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('Click any Card, Drone, Hack, Synergy, or Killer above to inspect its description.', listX + listW / 2, inspY + inspectorH / 2 + 4);
+        }
+
+        ctx.restore();
     }
 
     _isHovered(pointer, x, y, w, h) {

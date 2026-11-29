@@ -1,6 +1,6 @@
 export const MENU_DEFINITIONS = {
     MAIN_MENU: [
-        { id: 'play', text: 'PLAY', action: 'startGame', style: 'default' },
+        { id: 'play', text: 'PLAY', action: 'openDifficultyMenu', style: 'default' },
         { id: 'settings', text: 'SETTINGS', action: 'openSettingsMenu', args: ['menu'], style: 'default' },
         { id: 'codex', text: 'CODEX', action: 'openSynergyCodex', style: 'default' }
     ],
@@ -82,6 +82,18 @@ export const MENU_DEFINITIONS = {
                     type: 'toggle',
                     label: 'Pause on Focus Loss',
                     path: ['gameplay', 'pauseOnBlur']
+                },
+                {
+                    id: 'confirmWarnings',
+                    type: 'toggle',
+                    label: 'Confirmation Warnings',
+                    path: ['gameplay', 'confirmWarnings']
+                },
+                {
+                    id: 'doubleRightClickScrap',
+                    type: 'toggle',
+                    label: 'Double Right-Click to Scrap',
+                    path: ['gameplay', 'doubleRightClickScrap']
                 },
                 {
                     id: 'aimAssistStrength',

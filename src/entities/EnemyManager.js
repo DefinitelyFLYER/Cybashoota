@@ -14,6 +14,9 @@ export default class EnemyManager {
         this.bossWarningText = '';
         this.bossArenaCenter = null;
         this.freezeSpawns = false;
+        this.totalKills = 0;
+        this.bossKills = 0;
+        this.totalDamageDealt = 0;
     }
 
     init(game) {
@@ -32,14 +35,35 @@ export default class EnemyManager {
         this.bossWarningText = '';
         this.bossArenaCenter = null;
         this.freezeSpawns = false;
+        this.totalKills = 0;
+        this.bossKills = 0;
+        this.totalDamageDealt = 0;
     }
 
     getActiveBoss() {
         return this.enemies.find(e => e.isBoss && e.currentHp > 0) || null;
     }
 
+    getActiveBosses() {
+        return this.enemies.filter(e => e.isBoss && e.currentHp > 0);
+    }
+
+    getBossArenaRadius() {
+        const unitSize = this.game?.UNIT_SIZE || 100;
+        const hasFinal = this.enemies.some(e => e.isBoss && e.isFinalBoss && e.currentHp > 0);
+        return (hasFinal ? 14.0 : 7.0) * unitSize;
+    }
+
     hasActiveBoss() {
         return Boolean(this.getActiveBoss());
+    }
+
+    getEnemyDamage(e) {
+        const diff = this.game?.getDifficulty?.();
+        if (!diff) return 2;
+        if (e?.isFinalBoss) return diff.finalBossDamage ?? 5;
+        if (e?.isBoss) return diff.bossDamage ?? 3;
+        return diff.enemyDamage ?? 2;
     }
 
     _preloadSprites() {
@@ -69,8 +93,7 @@ export default class EnemyManager {
         const activeBoss = this.getActiveBoss();
         const bossActive = Boolean(activeBoss);
         if (bossActive) {
-            const unitSize = this.game.UNIT_SIZE || 100;
-            const arenaRadius = 7.0 * unitSize;
+            const arenaRadius = this.getBossArenaRadius();
             if (!this.bossArenaCenter) {
                 this.bossArenaCenter = { x: player.pos.x, y: player.pos.y };
             } else {
@@ -137,7 +160,7 @@ export default class EnemyManager {
 
         if (isSpectator) {
             const center = this.bossArenaCenter || player.pos;
-            const arenaRadius = 7.0 * unitSize;
+            const arenaRadius = this.getBossArenaRadius();
             const dxC = center.x - e.x;
             const dyC = center.y - e.y;
             const distC = Math.hypot(dxC, dyC) || 1;
@@ -249,8 +272,15 @@ export default class EnemyManager {
         const sep = this._calculateSeparation(e);
         const soft = this._calculateSoftPlayerCollision(e, player);
 
-        // Dasher or Boss charge override movement
-        if (e.dashState === 'charging' || e.bossChargeState === 'charging' || e.bossOverloadTimer > 0) {
+        // Dasher or Boss charge / beam / sweep / slam override movement
+        if (
+            e.dashState === 'charging' ||
+            e.bossChargeState === 'charging' ||
+            e.bossOverloadTimer > 0 ||
+            e.bossBeam ||
+            e.bossSweep ||
+            e.bossSlamTimer > 0
+        ) {
             e.x += sep.x * deltaTime;
             e.y += sep.y * deltaTime;
             return;
@@ -267,6 +297,27 @@ export default class EnemyManager {
             e.x += e.bossChargeDirX * bSpeed * scaledDt;
             e.y += e.bossChargeDirY * bSpeed * scaledDt;
             this._emitDashTrail(e, e.bossChargeDirX, e.bossChargeDirY, deltaTime, true);
+            if (e.specialType === 'BOSS_FINAL_PHANTOM' || e.isEmpowered) {
+                e._dashFireTimer = (e._dashFireTimer || 0) - deltaTime;
+                if (e._dashFireTimer <= 0) {
+                    const isChallenged = Boolean(this.game.getDifficulty?.()?.quirks);
+                    e._dashFireTimer = isChallenged ? 80 : 95;
+                    const pm = this.game.getModule('projectiles');
+                    if (pm) {
+                        const baseAim = Math.atan2(player.pos.y - e.y, player.pos.x - e.x) + (Math.random() - 0.5) * 0.2;
+                        const offsets = isChallenged ? [-0.16, 0.16] : [0];
+                        for (const off of offsets) {
+                            const aim = baseAim + off;
+                            pm.spawnEnemyProjectile({
+                                x: e.x, y: e.y,
+                                vx: Math.cos(aim) * 0.58, vy: Math.sin(aim) * 0.58,
+                                size: 11, color: '#00eeff', damage: this.getEnemyDamage(e),
+                                source: { codexId: e.codexId || e.specialType, name: e.codexName, color: e.color }
+                            });
+                        }
+                    }
+                }
+            }
             return;
         }
 
@@ -382,7 +433,11 @@ export default class EnemyManager {
         const collisionDistPlayer = (e.size + player.size) * 0.4;
 
         if (distP < collisionDistPlayer && player.invulnerable <= 0) {
-            player.takeDamage(1);
+            player.takeDamage(this.getEnemyDamage(e), {
+                codexId: e.codexId || e.specialType || e.type,
+                name: e.codexName || e.specialType || e.type,
+                color: e.color
+            });
             
             if (e.isSuicidal) {
                 e.currentHp = 0;
@@ -580,6 +635,7 @@ export default class EnemyManager {
         }
 
         e.currentHp -= damage;
+        this.totalDamageDealt += Math.max(0, damage);
 
         const augmentMgr = this.game.getModule('augments');
         const triggerExplosiveCrit = p.isCrit && augmentMgr && augmentMgr.hasExplosiveCrits();
@@ -600,6 +656,7 @@ export default class EnemyManager {
                 const dy = other.y - e.y;
                 if (dx * dx + dy * dy <= explosionRadius * explosionRadius) {
                     other.currentHp -= aoeDamage;
+                    this.totalDamageDealt += Math.max(0, aoeDamage);
                 }
             }
         }
@@ -627,6 +684,7 @@ export default class EnemyManager {
                 if (!nearest) break;
                 visited.add(nearest);
                 nearest.currentHp -= damage * 0.75;
+                this.totalDamageDealt += Math.max(0, damage * 0.75);
                 synergyMgr.addLightningArc(lastOrigin.x, lastOrigin.y, nearest.x, nearest.y, '#00bcff');
                 lastOrigin = nearest;
                 chainsLeft -= 1;
@@ -751,9 +809,19 @@ export default class EnemyManager {
         const worldY = bounds.y + Math.sin(angle) * dist;
         if (camera) camera.addShake(0.50);
 
+        const diff = this.game.getDifficulty?.();
         const bossHp = Math.ceil(baseConfig.hp * Math.max(1, phaseHpMult * 0.65) * extraHpScale);
+        const bossCfg = baseConfig.bossConfig
+            ? {
+                ...baseConfig.bossConfig,
+                skillCooldown: diff?.quirks
+                    ? Math.round((baseConfig.bossConfig.skillCooldown || 2800) * 0.75)
+                    : baseConfig.bossConfig.skillCooldown
+            }
+            : undefined;
         const boss = {
             ...baseConfig,
+            bossConfig: bossCfg,
             codexId: bossId,
             x: worldX,
             y: worldY,
@@ -775,6 +843,26 @@ export default class EnemyManager {
             ui.showNotification(this.bossWarningText, baseConfig.color || '#ff4400');
         }
         return boss;
+    }
+
+    spawnFinalBossDuo(extraHpScale = 1) {
+        const titan = this.spawnBoss('BOSS_FINAL_TITAN', extraHpScale);
+        const phantom = this.spawnBoss('BOSS_FINAL_PHANTOM', extraHpScale);
+        if (titan && phantom) {
+            const player = this.game.getModule('player');
+            const bounds = this._getOffscreenBounds();
+            const unitSize = this.game.UNIT_SIZE || 100;
+            const dist = Math.hypot(bounds.halfW, bounds.halfH) + 1.8 * unitSize;
+            const a = Math.atan2(titan.y - (player?.pos.y || 0), titan.x - (player?.pos.x || 0)) + Math.PI;
+            phantom.x = bounds.x + Math.cos(a) * dist;
+            phantom.y = bounds.y + Math.sin(a) * dist;
+            this.bossWarningText = 'FINAL DUO: THE TITAN & PHANTOM DETECTED';
+            const ui = this.game.getModule('ui');
+            if (ui && ui.showNotification) {
+                ui.showNotification(this.bossWarningText, '#ff2255');
+            }
+        }
+        return [titan, phantom].filter(Boolean);
     }
 
     _spawnEscort(typeKey, nearX, nearY, hpScale = 0.8) {
@@ -918,7 +1006,9 @@ export default class EnemyManager {
                 }
             }
         }
+        this.totalKills += 1;
         if (e.isBoss) {
+            this.bossKills += 1;
             if (particles) particles.emit(e.x, e.y, e.color || '#ffcc00', 40);
             if (audio) audio.play('synergy');
             if (xpMgr) xpMgr.spawnOrb(e.x, e.y, 400, '#ffcc00');
@@ -932,6 +1022,30 @@ export default class EnemyManager {
             }
             if (ui && ui.showNotification) {
                 ui.showNotification(`${(e.codexName || 'BOSS').toUpperCase()} DEFEATED! +1 REROLL & LOOT`, '#ffcc00');
+            }
+            if (e.isFinalBoss) {
+                const survivor = this.enemies.find(other => other !== e && other.isBoss && other.isFinalBoss && other.currentHp > 0);
+                if (survivor) {
+                    // Phase 2 Empowerment: Full Heal + inherited moveset + size/speed boost
+                    survivor.currentHp = survivor.maxHp;
+                    survivor.isEmpowered = true;
+                    survivor.size = Math.round(survivor.size * 1.2);
+                    survivor.speed *= 1.2;
+                    survivor.color = '#ffaa00';
+                    survivor.bossConfig = {
+                        ...survivor.bossConfig,
+                        skillCooldown: Math.round((survivor.bossConfig?.skillCooldown || 2400) * 0.72)
+                    };
+                    survivor.skillTimer = 800;
+                    if (particles) particles.emit(survivor.x, survivor.y, '#ffaa00', 48);
+                    const cam = this.game.getModule('camera');
+                    if (cam) cam.addShake(0.6);
+                    if (ui && ui.showNotification) {
+                        ui.showNotification(`${(survivor.codexName || 'SURVIVOR').toUpperCase()} EMPOWERED (FULL HEAL)!`, '#ffaa00');
+                    }
+                } else if (director && typeof director.onFinalBossDefeated === 'function') {
+                    director.onFinalBossDefeated();
+                }
             }
         }
         if (ui) ui.addScore(e.scoreValue);
@@ -976,24 +1090,42 @@ export default class EnemyManager {
             }
         }
 
+        // CHALLENGED difficulty quirk: Squares & Splitters release radial death-burst projectiles
+        const diff = this.game.getDifficulty?.();
+        if (diff?.quirks && (e.codexId === 'SQUARE' || e.codexId === 'SPLITTER')) {
+            const pm = this.game.getModule('projectiles');
+            if (pm) {
+                const count = e.codexId === 'SPLITTER' ? 6 : 4;
+                const unitSize = this.game.UNIT_SIZE || 100;
+                const baseA = Math.random() * Math.PI * 2;
+                const pSpeed = 0.36;
+                for (let i = 0; i < count; i++) {
+                    const a = baseA + (Math.PI * 2 / count) * i;
+                    pm.spawnEnemyProjectile({
+                        x: e.x,
+                        y: e.y,
+                        vx: Math.cos(a) * pSpeed,
+                        vy: Math.sin(a) * pSpeed,
+                        size: 0.08 * unitSize,
+                        color: '#ff2255',
+                        damage: this.getEnemyDamage(e)
+                    });
+                }
+            }
+        }
+
         this.enemies.splice(index, 1);
     }
 
-    spawnEnemy() {
-        const director = this.game.getModule('director');
-        if (!director || !director.currentPhase) return;
-        
-        const activePhase = director.currentPhase;
+    _getOffscreenBounds() {
         const player = this.game.getModule('player');
         const center = this.game.center;
-        const allowedTypes = activePhase.types;
-        const typeKey = allowedTypes[Math.floor(Math.random() * allowedTypes.length)];
-        const baseConfig = ENEMY_TYPES[typeKey];
-
         const camera = this.game.getModule('camera');
-        const bounds = camera
+        return camera
             ? camera.getVisibleWorldBounds(0)
             : {
+                x: player.pos.x,
+                y: player.pos.y,
                 halfW: this.game.canvas.width / 2,
                 halfH: this.game.canvas.height / 2,
                 left: player.pos.x - center.x,
@@ -1001,34 +1133,45 @@ export default class EnemyManager {
                 top: player.pos.y - center.y,
                 bottom: player.pos.y - center.y + this.game.canvas.height
             };
-        const unitSize = this.game.UNIT_SIZE || 100;
-        const margin = Math.max(1.0 * unitSize, (baseConfig.size || 0.2 * unitSize) + 0.6 * unitSize);
-        let worldX;
-        let worldY;
-        if (Math.random() < 0.5) {
-            // Left or right edge
-            worldX = Math.random() < 0.5 ? (bounds.left - margin) : (bounds.right + margin);
-            worldY = bounds.top + Math.random() * (bounds.halfH * 2);
-        } else {
-            // Top or bottom edge
-            worldX = bounds.left + Math.random() * (bounds.halfW * 2);
-            worldY = Math.random() < 0.5 ? (bounds.top - margin) : (bounds.bottom + margin);
-        }
+    }
 
+    _createEnemyInstance(typeKey, worldX, worldY, activePhase) {
+        const baseConfig = ENEMY_TYPES[typeKey];
+        if (!baseConfig) return null;
+
+        const diff = this.game.getDifficulty?.();
+        const rawHp = baseConfig.hp * activePhase.hpMultiplier;
+        const scaledHp = activePhase.hpMultiplier < 1
+            ? Math.max(1, Math.round(rawHp))
+            : Math.ceil(rawHp);
         const spawned = {
             ...baseConfig,
-            isBoss: false, // Timeline-spawned boss types behave as regular enemies without boss bar/arena
+            isBoss: false,
             codexId: typeKey,
             x: worldX,
             y: worldY,
-            maxHp: Math.ceil(baseConfig.hp * activePhase.hpMultiplier),
-            currentHp: Math.ceil(baseConfig.hp * activePhase.hpMultiplier),
+            maxHp: scaledHp,
+            currentHp: scaledHp,
             speed: baseConfig.speed * activePhase.speedMultiplier,
             glitchPhase: GLITCH_PHASES.NORMAL
         };
+
+        if (diff?.quirks && spawned.dasher) {
+            spawned.dasher = {
+                ...spawned.dasher,
+                chargeDuration: Math.round(spawned.dasher.chargeDuration * 0.65),
+                cooldown: Math.round(spawned.dasher.cooldown * 0.65)
+            };
+        }
+
         if (spawned.bossConfig) {
-            spawned.skillTimer = 1800 + Math.random() * 1200;
+            const cdScale = diff?.quirks ? 0.75 : 1.0;
+            spawned.skillTimer = (1800 + Math.random() * 1200) * cdScale;
             spawned.skillIndex = Math.floor(Math.random() * 3);
+        }
+
+        if (!spawned.isVirusGlitched && diff?.eliteChanceBonus > 0 && Math.random() < diff.eliteChanceBonus * 0.35) {
+            spawned.isVirusGlitched = true;
         }
 
         if (spawned.isVirusGlitched) {
@@ -1036,6 +1179,91 @@ export default class EnemyManager {
         }
 
         this.enemies.push(spawned);
+        return spawned;
+    }
+
+    spawnEnemy() {
+        const director = this.game.getModule('director');
+        if (!director || !director.currentPhase) return;
+
+        const activePhase = director.currentPhase;
+        const allowedTypes = activePhase.types;
+        const typeKey = allowedTypes[Math.floor(Math.random() * allowedTypes.length)];
+        const baseConfig = ENEMY_TYPES[typeKey];
+        if (!baseConfig) return;
+
+        const bounds = this._getOffscreenBounds();
+        const unitSize = this.game.UNIT_SIZE || 100;
+        const margin = Math.max(1.0 * unitSize, (baseConfig.size || 0.2 * unitSize) + 0.6 * unitSize);
+        let worldX;
+        let worldY;
+        if (Math.random() < 0.5) {
+            worldX = Math.random() < 0.5 ? (bounds.left - margin) : (bounds.right + margin);
+            worldY = bounds.top + Math.random() * (bounds.halfH * 2);
+        } else {
+            worldX = bounds.left + Math.random() * (bounds.halfW * 2);
+            worldY = Math.random() < 0.5 ? (bounds.top - margin) : (bounds.bottom + margin);
+        }
+
+        this._createEnemyInstance(typeKey, worldX, worldY, activePhase);
+    }
+
+    spawnGroup(burst, countOverride = null) {
+        const director = this.game.getModule('director');
+        if (!director || !director.currentPhase || !burst) return;
+
+        const activePhase = director.currentPhase;
+        const pool = burst.types && burst.types.length > 0 ? burst.types : activePhase.types;
+        const count = countOverride || burst.count || 5;
+        const formation = burst.formation || 'ring';
+        const bounds = this._getOffscreenBounds();
+        const unitSize = this.game.UNIT_SIZE || 100;
+        const margin = 1.4 * unitSize;
+
+        if (formation === 'ring') {
+            const radius = Math.hypot(bounds.halfW, bounds.halfH) + margin;
+            const offset = Math.random() * Math.PI * 2;
+            for (let i = 0; i < count; i++) {
+                const a = offset + (Math.PI * 2 / count) * i;
+                const typeKey = pool[i % pool.length];
+                this._createEnemyInstance(typeKey, bounds.x + Math.cos(a) * radius, bounds.y + Math.sin(a) * radius, activePhase);
+            }
+            return;
+        }
+
+        if (formation === 'flank') {
+            const horizontal = Math.random() < 0.5;
+            for (let i = 0; i < count; i++) {
+                const side = i % 2 === 0 ? -1 : 1;
+                const typeKey = pool[i % pool.length];
+                const t = (Math.floor(i / 2) + 0.5) / Math.max(1, Math.ceil(count / 2));
+                const wx = horizontal
+                    ? (side < 0 ? bounds.left - margin : bounds.right + margin)
+                    : (bounds.left + t * bounds.halfW * 2);
+                const wy = horizontal
+                    ? (bounds.top + t * bounds.halfH * 2)
+                    : (side < 0 ? bounds.top - margin : bounds.bottom + margin);
+                this._createEnemyInstance(typeKey, wx, wy, activePhase);
+            }
+            return;
+        }
+
+        // 'cluster' formation strictly off-screen
+        const edge = Math.floor(Math.random() * 4);
+        const cx = edge === 0 ? bounds.left - margin : edge === 1 ? bounds.right + margin : bounds.left + Math.random() * bounds.halfW * 2;
+        const cy = edge === 2 ? bounds.top - margin : edge === 3 ? bounds.bottom + margin : bounds.top + Math.random() * bounds.halfH * 2;
+        for (let i = 0; i < count; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const r = Math.random() * 0.7 * unitSize;
+            let wx = cx + Math.cos(a) * r;
+            let wy = cy + Math.sin(a) * r;
+            if (edge === 0) wx = Math.min(wx, bounds.left - unitSize);
+            if (edge === 1) wx = Math.max(wx, bounds.right + unitSize);
+            if (edge === 2) wy = Math.min(wy, bounds.top - unitSize);
+            if (edge === 3) wy = Math.max(wy, bounds.bottom + unitSize);
+            const typeKey = pool[i % pool.length];
+            this._createEnemyInstance(typeKey, wx, wy, activePhase);
+        }
     }
 
     _applyVirusGlitch(e, fromVirus = false) {
@@ -1167,6 +1395,17 @@ export default class EnemyManager {
             e.bossChargeTimer -= deltaTime;
             if (e.bossChargeTimer <= 0) {
                 e.bossChargeState = 'idle';
+                if (this.game.getDifficulty?.()?.quirks && e.specialType === 'BOSS_WARDEN' && pm) {
+                    for (let i = 0; i < 6; i++) {
+                        const a = (Math.PI * 2 / 6) * i;
+                        pm.spawnEnemyProjectile({
+                            x: e.x, y: e.y,
+                            vx: Math.cos(a) * 0.36, vy: Math.sin(a) * 0.36,
+                            size: 12, color: '#ff6622', damage: this.getEnemyDamage(e),
+                            source: { codexId: e.codexId || e.specialType, name: e.codexName, color: e.color }
+                        });
+                    }
+                }
             }
             return;
         }
@@ -1183,12 +1422,13 @@ export default class EnemyManager {
                 if (particles) particles.emit(e.x, e.y, '#ff00ff', 22);
                 if (pm) {
                     const baseAngle = e.bossBlinkTarget.angle ?? Math.atan2(player.pos.y - e.y, player.pos.x - e.x);
-                    for (let i = -2; i <= 2; i++) {
-                        const a = baseAngle + i * 0.22;
+                    const spreadHalf = this.game.getDifficulty?.()?.quirks ? 3 : 2;
+                    for (let i = -spreadHalf; i <= spreadHalf; i++) {
+                        const a = baseAngle + i * 0.20;
                         pm.spawnEnemyProjectile({
                             x: e.x, y: e.y,
                             vx: Math.cos(a) * 0.48, vy: Math.sin(a) * 0.48,
-                            size: 13, color: '#ff00ff', damage: 1
+                            size: 13, color: '#ff00ff', damage: this.getEnemyDamage(e)
                         });
                     }
                 }
@@ -1204,12 +1444,13 @@ export default class EnemyManager {
             e.bossSpiralAngle = (e.bossSpiralAngle || 0) + deltaTime * 0.0045;
             if (e.bossSpiralTick >= 130 && pm) {
                 e.bossSpiralTick = 0;
-                for (let arm = 0; arm < 2; arm++) {
-                    const a = e.bossSpiralAngle + arm * Math.PI;
+                const arms = this.game.getDifficulty?.()?.quirks ? 3 : 2;
+                for (let arm = 0; arm < arms; arm++) {
+                    const a = e.bossSpiralAngle + arm * ((Math.PI * 2) / arms);
                     pm.spawnEnemyProjectile({
                         x: e.x, y: e.y,
                         vx: Math.cos(a) * 0.4, vy: Math.sin(a) * 0.4,
-                        size: 12, color: '#ffcc00', damage: 1
+                        size: 12, color: '#ffcc00', damage: this.getEnemyDamage(e)
                     });
                 }
             }
@@ -1221,8 +1462,157 @@ export default class EnemyManager {
             if (e.bossOverloadTimer <= 0) {
                 const rad = (cfg.overloadRadius || 2.2) * (this.game.UNIT_SIZE || 100);
                 if (particles) particles.emit(e.x, e.y, '#ff3300', 30);
+                if (this.game.getDifficulty?.()?.quirks && pm) {
+                    for (let i = 0; i < 10; i++) {
+                        const a = (Math.PI * 2 / 10) * i;
+                        pm.spawnEnemyProjectile({
+                            x: e.x, y: e.y,
+                            vx: Math.cos(a) * 0.38, vy: Math.sin(a) * 0.38,
+                            size: 12, color: '#ff4422', damage: this.getEnemyDamage(e),
+                            source: { codexId: e.codexId || e.specialType, name: e.codexName, color: e.color }
+                        });
+                    }
+                }
                 if (dist <= rad && !player.ghostActive) {
-                    player.takeDamage(1);
+                    player.takeDamage(this.getEnemyDamage(e), {
+                        codexId: e.codexId || e.specialType || e.type,
+                        name: e.codexName || e.specialType || e.type,
+                        color: e.color
+                    });
+                }
+            }
+            return;
+        }
+
+        // Active Hyper-Beam Laser (THE TITAN & Empowered PHANTOM)
+        if (e.bossBeam) {
+            const unitSize = this.game.UNIT_SIZE || 100;
+            e.bossBeam.timer -= deltaTime;
+            if (e.bossBeam.state === 'charging') {
+                if (e.bossBeam.timer <= 0) {
+                    e.bossBeam.state = 'firing';
+                    e.bossBeam.timer = cfg.beamDuration || 650;
+                    e.bossBeam.hitCooldown = 0;
+                    const cam = this.game.getModule('camera');
+                    if (cam) cam.addShake(0.42);
+                }
+            } else if (e.bossBeam.state === 'firing') {
+                const len = 18 * unitSize;
+                const halfW = ((cfg.beamWidth || 0.95) * unitSize) * 0.5;
+                const bx = Math.cos(e.bossBeam.angle);
+                const by = Math.sin(e.bossBeam.angle);
+                // Fading particles along the laser path
+                if (particles && Math.random() < 0.85) {
+                    const t = Math.random() * len;
+                    const px = e.x + bx * t + (Math.random() - 0.5) * halfW;
+                    const py = e.y + by * t + (Math.random() - 0.5) * halfW;
+                    particles.emit(px, py, e.isEmpowered ? '#00eeff' : '#ff6622', 2);
+                }
+                // Check hit against player along beam segment(s)
+                const isChallenged = Boolean(this.game.getDifficulty?.()?.quirks);
+                const beamAngles = isChallenged ? [e.bossBeam.angle, e.bossBeam.angle - 0.32, e.bossBeam.angle + 0.32] : [e.bossBeam.angle];
+                const relX = player.pos.x - e.x;
+                const relY = player.pos.y - e.y;
+                let beamHit = false;
+                for (const bAng of beamAngles) {
+                    const abx = Math.cos(bAng);
+                    const aby = Math.sin(bAng);
+                    const proj = relX * abx + relY * aby;
+                    const perp = Math.abs(relX * (-aby) + relY * abx);
+                    if (proj >= 0 && proj <= len && perp <= halfW + player.size * 0.3) {
+                        beamHit = true;
+                        break;
+                    }
+                }
+                if (beamHit && !player.ghostActive && player.invulnerable <= 0) {
+                    player.takeDamage(this.getEnemyDamage(e), {
+                        codexId: e.codexId || e.specialType,
+                        name: e.codexName,
+                        color: e.color
+                    });
+                }
+                if (e.bossBeam.timer <= 0) {
+                    e.bossBeam = null;
+                }
+            }
+            return;
+        }
+
+        // Active Electric Sweep (PHANTOM & Empowered TITAN)
+        if (e.bossSweep) {
+            const unitSize = this.game.UNIT_SIZE || 100;
+            e.bossSweep.timer -= deltaTime;
+            if (e.bossSweep.timer <= 0) {
+                const rad = (cfg.sweepRange || 3.0) * unitSize;
+                const arc = cfg.sweepArc || Math.PI * 0.78;
+                if (particles) {
+                    for (let i = 0; i < 16; i++) {
+                        const a = e.bossSweep.angle - arc / 2 + (arc * i) / 15;
+                        particles.emit(e.x + Math.cos(a) * rad * 0.75, e.y + Math.sin(a) * rad * 0.75, '#00eeff', 2);
+                    }
+                }
+                const angToP = Math.atan2(player.pos.y - e.y, player.pos.x - e.x);
+                let diffAng = angToP - e.bossSweep.angle;
+                while (diffAng > Math.PI) diffAng -= Math.PI * 2;
+                while (diffAng < -Math.PI) diffAng += Math.PI * 2;
+                if (dist <= rad && Math.abs(diffAng) <= arc / 2 && !player.ghostActive) {
+                    player.takeDamage(this.getEnemyDamage(e), {
+                        codexId: e.codexId || e.specialType,
+                        name: e.codexName,
+                        color: e.color
+                    });
+                }
+                if (this.game.getDifficulty?.()?.quirks && pm) {
+                    const waveCount = e.isEmpowered ? 8 : 5;
+                    for (let i = 0; i < waveCount; i++) {
+                        const a = e.bossSweep.angle - arc / 2 + (arc * i) / (waveCount - 1);
+                        pm.spawnEnemyProjectile({
+                            x: e.x, y: e.y,
+                            vx: Math.cos(a) * 0.52, vy: Math.sin(a) * 0.52,
+                            size: 12, color: e.isEmpowered ? '#ffdd55' : '#00eeff', damage: this.getEnemyDamage(e),
+                            source: { codexId: e.codexId || e.specialType, name: e.codexName, color: e.color }
+                        });
+                    }
+                }
+                const cam = this.game.getModule('camera');
+                if (cam) cam.addShake(0.32);
+                e.bossSweep = null;
+            }
+            return;
+        }
+
+        // Active Seismic Slam (THE TITAN)
+        if (e.bossSlamTimer > 0) {
+            e.bossSlamTimer -= deltaTime;
+            if (e.bossSlamTimer <= 0) {
+                const unitSize = this.game.UNIT_SIZE || 100;
+                const rad = (cfg.slamRadius || 3.0) * unitSize;
+                if (particles) particles.emit(e.x, e.y, e.isEmpowered ? '#00eeff' : '#ff4422', 36);
+                const cam = this.game.getModule('camera');
+                if (cam) cam.addShake(0.45);
+                if (pm) {
+                    const isChallenged = Boolean(this.game.getDifficulty?.()?.quirks);
+                    const count = e.isEmpowered ? (isChallenged ? 22 : 20) : (isChallenged ? 16 : 14);
+                    const speeds = isChallenged ? [0.26, 0.36, 0.46, 0.58] : [0.28, 0.40, 0.52];
+                    speeds.forEach((spd, ringIdx) => {
+                        const ringOffset = ringIdx * (Math.PI / count);
+                        for (let i = 0; i < count; i++) {
+                            const a = ringOffset + (Math.PI * 2 / count) * i;
+                            pm.spawnEnemyProjectile({
+                                x: e.x, y: e.y,
+                                vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
+                                size: 13, color: e.isEmpowered && (i + ringIdx) % 2 === 0 ? '#00eeff' : '#ff5522', damage: this.getEnemyDamage(e),
+                                source: { codexId: e.codexId || e.specialType, name: e.codexName, color: e.color }
+                            });
+                        }
+                    });
+                }
+                if (dist <= rad && !player.ghostActive) {
+                    player.takeDamage(this.getEnemyDamage(e), {
+                        codexId: e.codexId || e.specialType,
+                        name: e.codexName,
+                        color: e.color
+                    });
                 }
             }
             return;
@@ -1235,16 +1625,25 @@ export default class EnemyManager {
         e.skillIndex = (e.skillIndex || 0) + 1;
 
         if (e.specialType === 'BOSS_WARDEN') {
+            const isChallenged = Boolean(this.game.getDifficulty?.()?.quirks);
             if (skill === 0 && pm) {
-                const count = cfg.novaCount || 14;
+                const count = isChallenged ? 20 : (cfg.novaCount || 14);
                 const spd = cfg.novaSpeed || 0.42;
                 for (let i = 0; i < count; i++) {
                     const a = (Math.PI * 2 / count) * i;
                     pm.spawnEnemyProjectile({
                         x: e.x, y: e.y,
                         vx: Math.cos(a) * spd, vy: Math.sin(a) * spd,
-                        size: 13, color: '#ff5500', damage: 1
+                        size: 13, color: '#ff5500', damage: this.getEnemyDamage(e)
                     });
+                    if (isChallenged && i % 2 === 0) {
+                        const a2 = a + Math.PI / count;
+                        pm.spawnEnemyProjectile({
+                            x: e.x, y: e.y,
+                            vx: Math.cos(a2) * (spd * 0.72), vy: Math.sin(a2) * (spd * 0.72),
+                            size: 11, color: '#ff9900', damage: this.getEnemyDamage(e)
+                        });
+                    }
                 }
             } else if (skill === 1) {
                 e.bossChargeState = 'charging';
@@ -1289,6 +1688,59 @@ export default class EnemyManager {
                 this._spawnEscort('DASHER', e.x, e.y, 0.75);
                 this._spawnEscort('DASHER', e.x, e.y, 0.75);
                 this._spawnEscort('VIRUS', e.x, e.y, 0.75);
+            }
+        } else if (e.specialType === 'BOSS_FINAL_TITAN') {
+            if (skill === 0) {
+                e.bossBeam = {
+                    state: 'charging',
+                    timer: cfg.beamChargeTime || 1100,
+                    angle: Math.atan2(dy, dx)
+                };
+            } else if (skill === 1) {
+                e.bossChargeState = 'charging';
+                e.bossChargeTimer = cfg.chargeTime || 1050;
+                e.bossChargeDirX = dx / dist;
+                e.bossChargeDirY = dy / dist;
+            } else {
+                e.bossSlamTimer = cfg.slamDelay || 900;
+            }
+        } else if (e.specialType === 'BOSS_FINAL_PHANTOM') {
+            const unitSize = this.game.UNIT_SIZE || 100;
+            if (dist <= (cfg.sweepRange || 3.0) * unitSize && Math.random() < 0.65) {
+                e.bossSweep = {
+                    timer: cfg.sweepChargeTime || 650,
+                    angle: Math.atan2(dy, dx)
+                };
+            } else if (skill === 0 || (e.isEmpowered && skill === 2 && Math.random() < 0.5)) {
+                if (e.isEmpowered && Math.random() < 0.5) {
+                    e.bossBeam = {
+                        state: 'charging',
+                        timer: 950,
+                        angle: Math.atan2(dy, dx)
+                    };
+                } else {
+                    e.bossChargeState = 'charging';
+                    e.bossChargeTimer = cfg.chargeTime || 600;
+                    e.bossChargeDirX = dx / dist;
+                    e.bossChargeDirY = dy / dist;
+                }
+            } else if (skill === 1) {
+                e.bossSweep = {
+                    timer: cfg.sweepChargeTime || 650,
+                    angle: Math.atan2(dy, dx)
+                };
+            } else if (pm) {
+                const count = e.isEmpowered ? 5 : 3;
+                const baseA = Math.atan2(dy, dx);
+                for (let i = 0; i < count; i++) {
+                    const a = baseA + (i - (count - 1) / 2) * 0.28;
+                    pm.spawnEnemyProjectile({
+                        x: e.x, y: e.y,
+                        vx: Math.cos(a) * 0.34, vy: Math.sin(a) * 0.34,
+                        size: 16, color: '#00eeff', damage: this.getEnemyDamage(e),
+                        source: { codexId: e.codexId || e.specialType, name: e.codexName, color: e.color }
+                    });
+                }
             }
         }
     }
@@ -1520,18 +1972,32 @@ export default class EnemyManager {
         const pm = this.game.getModule('projectiles');
         if (!pm) return;
 
-        const vx = (dx / dist) * e.ranged.projectileSpeed;
-        const vy = (dy / dist) * e.ranged.projectileSpeed;
+        const baseAngle = Math.atan2(dy, dx);
+        const diff = this.game.getDifficulty?.();
+        let angles = [0];
+        if (diff?.quirks) {
+            angles = e.codexId === 'RHOMBUS'
+                ? [-0.36, -0.18, 0, 0.18, 0.36]
+                : [-0.22, 0, 0.22];
+        }
 
-        pm.spawnEnemyProjectile({
-            x: e.x,
-            y: e.y,
-            vx: vx,
-            vy: vy,
-            size: e.ranged.projectileSize,
-            color: e.ranged.color,
-            damage: 1
-        });
+        for (const offset of angles) {
+            const a = baseAngle + offset;
+            pm.spawnEnemyProjectile({
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(a) * e.ranged.projectileSpeed,
+                vy: Math.sin(a) * e.ranged.projectileSpeed,
+                size: e.ranged.projectileSize,
+                color: e.ranged.color,
+                damage: this.getEnemyDamage(e),
+                source: {
+                    codexId: e.codexId || e.specialType || e.type,
+                    name: e.codexName || e.specialType || e.type,
+                    color: e.color
+                }
+            });
+        }
     }
 
     draw(ctx) {
@@ -1596,6 +2062,97 @@ export default class EnemyManager {
                 ctx.beginPath();
                 ctx.arc(drawX, drawY, rad * pct, 0, Math.PI * 2);
                 ctx.fill();
+                ctx.restore();
+            }
+
+            // Hyper-Beam Laser telegraph & active beam (THE TITAN & Empowered PHANTOM)
+            if (e.bossBeam) {
+                const unitSize = this.game.UNIT_SIZE || 100;
+                const len = 18 * unitSize;
+                const beamW = (e.bossConfig?.beamWidth || 0.95) * unitSize;
+                const isChallenged = Boolean(this.game.getDifficulty?.()?.quirks);
+                const beamAngles = isChallenged ? [e.bossBeam.angle, e.bossBeam.angle - 0.32, e.bossBeam.angle + 0.32] : [e.bossBeam.angle];
+                for (let bIdx = 0; bIdx < beamAngles.length; bIdx++) {
+                    const curW = bIdx === 0 ? beamW : beamW * 0.65;
+                    ctx.save();
+                    ctx.translate(drawX, drawY);
+                    ctx.rotate(beamAngles[bIdx]);
+                    if (e.bossBeam.state === 'charging') {
+                        const pct = 1 - Math.max(0, e.bossBeam.timer / (e.bossConfig?.beamChargeTime || 1100));
+                        ctx.strokeStyle = e.isEmpowered ? 'rgba(0, 238, 255, 0.6)' : 'rgba(255, 68, 34, 0.55)';
+                        ctx.lineWidth = Math.max(2, curW * pct);
+                        ctx.setLineDash([16, 10]);
+                        ctx.beginPath();
+                        ctx.moveTo(0, 0);
+                        ctx.lineTo(len, 0);
+                        ctx.stroke();
+                    } else {
+                        ctx.fillStyle = e.isEmpowered ? 'rgba(0, 238, 255, 0.45)' : 'rgba(255, 55, 20, 0.5)';
+                        ctx.shadowBlur = 24;
+                        ctx.shadowColor = e.isEmpowered ? '#00eeff' : '#ff3300';
+                        ctx.fillRect(0, -curW / 2, len, curW);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, -curW * 0.22, len, curW * 0.44);
+                    }
+                    ctx.restore();
+                }
+            }
+
+            // Electric Sweep telegraph (PHANTOM)
+            if (e.bossSweep) {
+                const unitSize = this.game.UNIT_SIZE || 100;
+                const rad = (e.bossConfig?.sweepRange || 3.0) * unitSize;
+                const arc = e.bossConfig?.sweepArc || Math.PI * 0.78;
+                const pct = 1 - Math.max(0, e.bossSweep.timer / (e.bossConfig?.sweepChargeTime || 650));
+                ctx.save();
+                ctx.fillStyle = `rgba(0, 238, 255, ${(0.12 + 0.22 * pct).toFixed(2)})`;
+                ctx.strokeStyle = '#00eeff';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.moveTo(drawX, drawY);
+                ctx.arc(drawX, drawY, rad, e.bossSweep.angle - arc / 2, e.bossSweep.angle + arc / 2);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Seismic Slam telegraph (THE TITAN)
+            if (e.bossSlamTimer > 0) {
+                const rad = (e.bossConfig?.slamRadius || 3.0) * (this.game.UNIT_SIZE || 100);
+                const pct = 1 - Math.max(0, e.bossSlamTimer / (e.bossConfig?.slamDelay || 900));
+                ctx.save();
+                ctx.strokeStyle = e.isEmpowered ? '#00eeff' : '#ff4422';
+                ctx.fillStyle = 'rgba(255, 68, 34, 0.14)';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(drawX, drawY, rad, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(drawX, drawY, rad * pct, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // Electric lightning crackle around PHANTOM or any Empowered Final Boss
+            if (e.specialType === 'BOSS_FINAL_PHANTOM' || e.isEmpowered) {
+                ctx.save();
+                ctx.strokeStyle = e.isEmpowered ? '#ffdd55' : '#00eeff';
+                ctx.lineWidth = 2;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#00eeff';
+                for (let b = 0; b < 3; b++) {
+                    const a0 = Math.random() * Math.PI * 2;
+                    const r0 = e.size * 0.48;
+                    const r1 = e.size * 0.82;
+                    const midA = a0 + (Math.random() - 0.5) * 0.6;
+                    ctx.beginPath();
+                    ctx.moveTo(drawX + Math.cos(a0) * r0, drawY + Math.sin(a0) * r0);
+                    ctx.lineTo(drawX + Math.cos(midA) * ((r0 + r1) * 0.52), drawY + Math.sin(midA) * ((r0 + r1) * 0.52));
+                    ctx.lineTo(drawX + Math.cos(a0 + 0.35) * r1, drawY + Math.sin(a0 + 0.35) * r1);
+                    ctx.stroke();
+                }
                 ctx.restore();
             }
 

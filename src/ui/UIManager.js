@@ -1,7 +1,10 @@
-﻿export default class UIManager {
+﻿import { SPAWN_TIMELINE } from '../data/SpawnTimeline.js';
+
+export default class UIManager {
     constructor() {
         this.score = 0;
         this.highScore = Number(localStorage.getItem('cyberpunk_highscore')) || 0;
+        this.isNewHighScore = false;
         this.notifications = [];
         this.damageVignette = { active: false, elapsed: 0, attackMs: 150, fadeMs: 600, type: 'hp' };
     }
@@ -24,6 +27,7 @@
         this.score += points;
         if (this.score > this.highScore) {
             this.highScore = this.score;
+            this.isNewHighScore = true;
             localStorage.setItem('cyberpunk_highscore', this.highScore);
         }
     }
@@ -143,6 +147,7 @@
 
     reset() {
         this.score = 0;
+        this.isNewHighScore = false;
         this.notifications = [];
         this.damageVignette = { active: false, elapsed: 0, attackMs: 150, fadeMs: 600, type: 'hp' };
     }
@@ -290,36 +295,42 @@
             ctx.restore();
         }
 
-        const boss = typeof enemyMgr.getActiveBoss === 'function' ? enemyMgr.getActiveBoss() : null;
-        if (!boss) return;
+        const bosses = typeof enemyMgr.getActiveBosses === 'function'
+            ? enemyMgr.getActiveBosses()
+            : (typeof enemyMgr.getActiveBoss === 'function' && enemyMgr.getActiveBoss() ? [enemyMgr.getActiveBoss()] : []);
+        if (bosses.length === 0) return;
 
         const barW = Math.min(440, virtualW - 160);
         const barH = 14;
         const barX = (virtualW - barW) / 2;
-        const barY = 58;
-        const hpRatio = Math.max(0, Math.min(1, boss.currentHp / Math.max(1, boss.maxHp)));
 
-        ctx.save();
-        ctx.fillStyle = 'rgba(15, 5, 10, 0.85)';
-        ctx.fillRect(barX - 2, barY - 2, barW + 4, barH + 4);
-        ctx.strokeStyle = boss.color || '#ff4400';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(barX - 2, barY - 2, barW + 4, barH + 4);
+        bosses.forEach((boss, idx) => {
+            const barY = 58 + idx * 36;
+            const hpRatio = Math.max(0, Math.min(1, boss.currentHp / Math.max(1, boss.maxHp)));
 
-        ctx.fillStyle = boss.color || '#ff4400';
-        ctx.fillRect(barX, barY, barW * hpRatio, barH);
+            ctx.save();
+            ctx.fillStyle = 'rgba(15, 5, 10, 0.85)';
+            ctx.fillRect(barX - 2, barY - 2, barW + 4, barH + 4);
+            ctx.strokeStyle = boss.color || '#ff4400';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(barX - 2, barY - 2, barW + 4, barH + 4);
 
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 18px "VT323", monospace';
-        ctx.textAlign = 'center';
-        ctx.shadowBlur = 8;
-        ctx.shadowColor = boss.color || '#ff4400';
-        ctx.fillText(
-            `${(boss.codexName || boss.specialType || 'BOSS').toUpperCase()}  (${Math.ceil(boss.currentHp)} / ${boss.maxHp})`,
-            virtualW / 2,
-            barY - 8
-        );
-        ctx.restore();
+            ctx.fillStyle = boss.color || '#ff4400';
+            ctx.fillRect(barX, barY, barW * hpRatio, barH);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 18px "VT323", monospace';
+            ctx.textAlign = 'center';
+            ctx.shadowBlur = 8;
+            ctx.shadowColor = boss.color || '#ff4400';
+            const empowerTag = boss.isEmpowered ? ' [EMPOWERED]' : '';
+            ctx.fillText(
+                `${(boss.codexName || boss.specialType || 'BOSS').toUpperCase()}${empowerTag}  (${Math.ceil(boss.currentHp)} / ${boss.maxHp})`,
+                virtualW / 2,
+                barY - 8
+            );
+            ctx.restore();
+        });
     }
 
     _drawEmpDisruptionHud(ctx, virtualW, virtualH) {
@@ -493,6 +504,15 @@
         ctx.shadowBlur = 8;
         ctx.shadowColor = '#00ffcc';
         ctx.fillText(`SCORE: ${this.score.toString().padStart(6, '0')}`, 20, 40);
+        const diff = this.game.getDifficulty ? this.game.getDifficulty() : null;
+        if (diff) {
+            ctx.save();
+            ctx.font = 'bold 18px "VT323", monospace';
+            ctx.fillStyle = diff.color || '#00ffcc';
+            ctx.shadowColor = diff.color || '#00ffcc';
+            ctx.fillText(`[${diff.name}]`, 215, 40);
+            ctx.restore();
+        }
         
         if (player) {
             ctx.save();
@@ -584,7 +604,7 @@
                 alpha = 0.7 + Math.abs(Math.sin(Date.now() / 400) * 0.3);
             }
 
-            ctx.translate(virtualW / 2, virtualH - 40);
+            ctx.translate(virtualW / 2, virtualH - 46);
             ctx.scale(scale, scale);
             ctx.globalAlpha = alpha;
 
@@ -596,8 +616,28 @@
 
             ctx.font = '20px "VT323", monospace';
             ctx.globalAlpha = alpha * 0.7;
-            ctx.fillText(director.getPhaseName().toUpperCase(), 0, 20);
+            ctx.fillText(director.getPhaseName().toUpperCase(), 0, 18);
 
+            ctx.restore();
+
+            // Whole-game progression bar (neon purple) below timer & wave name
+            const lastWave = SPAWN_TIMELINE[SPAWN_TIMELINE.length - 1];
+            const totalDuration = lastWave ? lastWave.end : 600;
+            const waveProg = Math.min(1, Math.max(0, (director.gameTime / 1000) / totalDuration));
+            const progW = 260;
+            const progH = 5;
+            const progX = virtualW / 2 - progW / 2;
+            const progY = virtualH - 13;
+
+            ctx.save();
+            ctx.fillStyle = 'rgba(25, 8, 38, 0.85)';
+            ctx.fillRect(progX, progY, progW, progH);
+            if (waveProg > 0) {
+                ctx.fillStyle = '#bc00ff';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#bc00ff';
+                ctx.fillRect(progX, progY, progW * waveProg, progH);
+            }
             ctx.restore();
         }
 

@@ -273,7 +273,7 @@ export default class ProjectileManager {
             const dist = Math.sqrt(dx * dx + dy * dy);
 
             if (!player.ghostActive && dist < (player.size / 2 + p.size / 2) * 0.8) {
-                player.takeDamage(p.damage);
+                player.takeDamage(p.damage, p.source || { codexId: 'SENTRY', name: 'Enemy Projectile', color: p.color });
                 this.enemyProjectiles.splice(i, 1);
                 continue;
             }

@@ -1,4 +1,4 @@
-﻿import { HACK_DATA } from '../data/HackData.js';
+import { HACK_DATA } from '../data/HackData.js';
 
 export default class Player {
     constructor(x, y) {
@@ -6,6 +6,7 @@ export default class Player {
         this.size = 64;
         this.facing = 1;
         this.invulnerable = 0;
+        this.lastDamageSource = null;
         this.ghostActive = false;
         this.ghostTimer = 0;
         this.overloadBarrageTimer = 0;
@@ -142,6 +143,7 @@ export default class Player {
         this.size = 64;
         this.facing = 1;
         this.invulnerable = 0;
+        this.lastDamageSource = null;
         this.ghostActive = false;
         this.ghostTimer = 0;
         this.overloadBarrageTimer = 0;
@@ -255,7 +257,7 @@ export default class Player {
         }
     }
 
-    takeDamage(amount = 1) {
+    takeDamage(amount = 1, sourceInfo = null) {
         if (this.ghostActive) return;
         if (this.invulnerable > 0) return;
 
@@ -306,6 +308,9 @@ export default class Player {
             return;
         }
         const finalDamage = Math.max(1, amount);
+        if (sourceInfo) {
+            this.lastDamageSource = sourceInfo;
+        }
         
         this.stats.hp -= finalDamage;
         const audio = this.game?.getModule('audio');
@@ -337,7 +342,8 @@ export default class Player {
     }
 
     addXp(amount) {
-        const bonusXp = amount * this.getStat('xpMultiplier');
+        const diffXpMult = this.game?.getDifficulty?.()?.xpMult ?? 1;
+        const bonusXp = amount * this.getStat('xpMultiplier') * diffXpMult;
         this.xp += bonusXp;
         
         while (this.xp >= this.xpNextLevel) {

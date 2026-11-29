@@ -172,9 +172,12 @@ export default class Camera {
             desiredZoom -= crowdT * 0.22;
         }
 
-        // Boss Arena framing
+        // Boss Arena framing (wider zoom for 2x Final Boss arena)
         if (hasActiveBoss || enemyMgr?.bossArena) {
-            desiredZoom = Math.min(desiredZoom, 0.84);
+            const unitSize = this.game.UNIT_SIZE || 100;
+            const arenaR = enemyMgr?.getBossArenaRadius ? enemyMgr.getBossArenaRadius() : 7.0 * unitSize;
+            const bossZoom = arenaR > 10 * unitSize ? 0.76 : 0.84;
+            desiredZoom = Math.min(desiredZoom, bossZoom);
         }
 
         // High movement speed subtle zoom-out

@@ -132,8 +132,8 @@ export const ENEMY_TYPES = {
         type: 'RHOMBUS',
         specialType: 'GLITCHED',
         codexName: 'Glitched',
-        codexTier: 'common',
-        codexDescription: 'Corrupted enemy with randomized stats and erratic behavior.',
+        codexTier: 'elite',
+        codexDescription: 'Corrupted enemy with randomized stats, erratic micro-teleports, and random glitched abilities. When infected by a Virus, it uses its abilities to empower allies.',
         hp: 5,
         speed: 0.15,
         size: 34,
@@ -148,7 +148,7 @@ export const ENEMY_TYPES = {
         specialType: 'VIRUS',
         codexName: 'Virus',
         codexTier: 'elite',
-        codexDescription: 'Fires at other enemies to glitch their stats, grant ranged attacks, or rarely clone itself.',
+        codexDescription: 'Wanders near you and infects other enemies (including Viruses) to glitch their stats, grant ranged attacks, or clone itself. Infected allies use their abilities to empower nearby enemies.',
         hp: 7,
         speed: 0.11,
         size: 34,
@@ -274,10 +274,73 @@ export const ENEMY_TYPES = {
             overloadRadius: 2.2,
             overloadDelay: 1200
         }
+    },
+    BOSS_FINAL_TITAN: {
+        type: 'HEXAGON',
+        specialType: 'BOSS_FINAL_TITAN',
+        isBoss: true,
+        isFinalBoss: true,
+        codexName: 'THE TITAN',
+        codexTier: 'boss',
+        codexDescription: 'Armored colossus of the Final Duo. Fires wide hyper-beams that leave fading trails, slams seismic shockwaves, and executes heavy 3-damage dashes. Empowers to full HP if Phantom falls first.',
+        hp: 1900,
+        speed: 0.042,
+        size: 92,
+        color: '#ff3322',
+        scoreValue: 4000,
+        renderType: 'shape',
+        isSuicidal: false,
+        bossConfig: {
+            skillCooldown: 2600,
+            beamChargeTime: 1100,
+            beamDuration: 650,
+            beamWidth: 0.95,
+            beamDamage: 3,
+            slamDamage: 3,
+            dashDamage: 3,
+            chargeTime: 1050,
+            dashTime: 750,
+            dashSpeed: 0.62,
+            slamDelay: 900,
+            slamRadius: 3.0
+        }
+    },
+    BOSS_FINAL_PHANTOM: {
+        type: 'RHOMBUS',
+        specialType: 'BOSS_FINAL_PHANTOM',
+        isBoss: true,
+        isFinalBoss: true,
+        codexName: 'PHANTOM',
+        codexTier: 'boss',
+        codexDescription: 'High-voltage assassin of the Final Duo. Dashes while firing electric barrages, unleashes close-range electric sweeps, and launches voltaic orbs. Empowers to full HP if The Titan falls first.',
+        hp: 1240,
+        speed: 0.095,
+        size: 68,
+        color: '#00eeff',
+        scoreValue: 4000,
+        renderType: 'shape',
+        isSuicidal: false,
+        bossConfig: {
+            skillCooldown: 2200,
+            chargeTime: 600,
+            dashTime: 550,
+            dashSpeed: 0.95,
+            sweepRange: 3.0,
+            sweepChargeTime: 650,
+            sweepArc: Math.PI * 0.78
+        }
     }
 };
 
-export const ENEMY_CODEX_IDS = Object.keys(ENEMY_TYPES).filter(id => id !== 'MINI_SHARD' && !ENEMY_TYPES[id].isBoss);
+const CODEX_TIER_ORDER = { common: 0, elite: 1, boss: 2 };
+export const ENEMY_CODEX_IDS = Object.keys(ENEMY_TYPES)
+    .filter(id => id !== 'MINI_SHARD' && !ENEMY_TYPES[id].isBoss)
+    .sort((a, b) => {
+        const ta = CODEX_TIER_ORDER[ENEMY_TYPES[a].codexTier] ?? 99;
+        const tb = CODEX_TIER_ORDER[ENEMY_TYPES[b].codexTier] ?? 99;
+        if (ta !== tb) return ta - tb;
+        return (ENEMY_TYPES[a].scoreValue || 0) - (ENEMY_TYPES[b].scoreValue || 0);
+    });
 export const BOSS_CODEX_IDS = Object.keys(ENEMY_TYPES).filter(id => ENEMY_TYPES[id].isBoss);
 export const BOSS_MILESTONES = [
     { timeSec: 180, bossId: 'BOSS_WARDEN', hpScale: 1.0 },

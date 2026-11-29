@@ -1,4 +1,5 @@
 import HackManager from '../systems/HackManager.js';
+import { getDifficultyConfig } from '../data/DifficultyData.js';
 
 export default class Game {
     constructor(canvasId) {
@@ -9,7 +10,12 @@ export default class Game {
         this.lastTime = 0;
         this.isPaused = false;
         this.isGameOver = false;
+        this.isVictory = false;
+        this.victoryModalOpen = false;
+        this.justUnlockedChallenged = false;
         this.gameState = 'MENU';
+        this.difficulty = 'normal';
+        this.challengedUnlockKey = 'cyberpunk_unlocked_challenged';
         this.settingsOpen = false;
         this.augmentsOpen = false;
         this.settingsKey = 'cyberpunk_settings';
@@ -30,6 +36,9 @@ export default class Game {
                 aimAssistStrength: 1,
                 cameraSmoothing: 0.5,
                 screenShake: 1,
+                confirmWarnings: true,
+                doubleRightClickScrap: false,
+                suppressedWarnings: {},
                 crosshairColor: '#00ffcc',
                 cursorBorderEnabled: true,
                 cursorBorderColor: '#000',
@@ -125,7 +134,14 @@ export default class Game {
         requestAnimationFrame(this._gameLoop.bind(this));
     }
 
-    startGame() {
+    getDifficulty() {
+        return getDifficultyConfig(this.difficulty);
+    }
+
+    startGame(difficulty = null) {
+        if (difficulty) {
+            this.difficulty = difficulty;
+        }
         this.resetGame();
         this.gameState = 'PLAYING';
         this.isPaused = false;
@@ -148,6 +164,9 @@ export default class Game {
 
         this.isPaused = false;
         this.isGameOver = false;
+        this.isVictory = false;
+        this.victoryModalOpen = false;
+        this.justUnlockedChallenged = false;
         this.augmentsOpen = false;
         this.pauseResumeCooldownTimer = 0;
         this.isSignalJammed = false;
@@ -491,10 +510,76 @@ export default class Game {
         this.gameState = 'MENU';
         this.isPaused = false;
         this.isGameOver = false;
+        this.isVictory = false;
+        this.victoryModalOpen = false;
+        this.justUnlockedChallenged = false;
+        this.augmentsOpen = false;
+    }
+
+    isWarningEnabled(key) {
+        if (this.settings?.gameplay?.confirmWarnings === false) return false;
+        return !this.settings?.gameplay?.suppressedWarnings?.[key];
+    }
+
+    suppressWarning(key) {
+        if (!key || !this.settings?.gameplay) return;
+        if (!this.settings.gameplay.suppressedWarnings) {
+            this.settings.gameplay.suppressedWarnings = {};
+        }
+        this.settings.gameplay.suppressedWarnings[key] = true;
+        this._savePersistentSettings();
+    }
+
+    isChallengedUnlocked() {
+        try {
+            return localStorage.getItem(this.challengedUnlockKey) === 'true';
+        } catch {
+            return false;
+        }
+    }
+
+    setChallengedUnlocked(unlocked) {
+        try {
+            if (unlocked) {
+                localStorage.setItem(this.challengedUnlockKey, 'true');
+            } else {
+                localStorage.removeItem(this.challengedUnlockKey);
+            }
+        } catch (err) {
+            console.warn('Could not update challenged unlock state:', err);
+        }
+    }
+
+    triggerVictoryModal() {
+        if (this.victoryModalOpen || this.isGameOver) return;
+        this.victoryModalOpen = true;
+        this.isPaused = true;
+        if (this.difficulty === 'hard' && !this.isChallengedUnlocked()) {
+            this.setChallengedUnlocked(true);
+            this.justUnlockedChallenged = true;
+        }
+    }
+
+    continueEndless() {
+        this.victoryModalOpen = false;
+        this.isVictory = false;
+        this.isGameOver = false;
+        this.isPaused = false;
+        this.lastTime = performance.now();
+    }
+
+    finishRunAsVictory() {
+        this.victoryModalOpen = false;
+        this.isVictory = true;
+        this.isGameOver = true;
+        this.isPaused = true;
         this.augmentsOpen = false;
     }
 
     gameOver() {
+        const director = this.getModule('director');
+        this.victoryModalOpen = false;
+        this.isVictory = Boolean(director?.isEndless || director?.victoryTriggered);
         this.isPaused = true;
         this.isGameOver = true;
         this.augmentsOpen = false;

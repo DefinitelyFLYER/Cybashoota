@@ -349,7 +349,13 @@ export default class UpgradeManager {
         if (this.pendingConfirm) {
             const yB = this._confirmYesBounds;
             const nB = this._confirmNoBounds;
-            if (yB && mouseX >= yB.x && mouseX <= yB.x + yB.w && mouseY >= yB.y && mouseY <= yB.y + yB.h) {
+            const cB = this._confirmDontShowBounds;
+            if (cB && mouseX >= cB.x && mouseX <= cB.x + cB.w && mouseY >= cB.y && mouseY <= cB.y + cB.h) {
+                this.pendingConfirm.dontShowAgain = !this.pendingConfirm.dontShowAgain;
+            } else if (yB && mouseX >= yB.x && mouseX <= yB.x + yB.w && mouseY >= yB.y && mouseY <= yB.y + yB.h) {
+                if (this.pendingConfirm.dontShowAgain && this.pendingConfirm.warningKey && this.game?.suppressWarning) {
+                    this.game.suppressWarning(this.pendingConfirm.warningKey);
+                }
                 const id = this.pendingConfirm.selectedId;
                 this.pendingConfirm = null;
                 this._executeSelection(id, true);
@@ -443,10 +449,11 @@ export default class UpgradeManager {
         if (!confirmed && selectedId) {
             if (this.selectionMode === 'DRONES' && DRONE_TYPES[selectedId] && droneMgr && player) {
                 const maxDrones = player.stats.maxDrones || 1;
-                if (droneMgr.drones.length >= maxDrones) {
+                if (droneMgr.drones.length >= maxDrones && (this.game?.isWarningEnabled ? this.game.isWarningEnabled('upgradeOverwriteDrone') : true)) {
                     const oldest = droneMgr.drones[0];
                     const oldestName = oldest?.name || 'oldest drone';
                     this.pendingConfirm = {
+                        warningKey: 'upgradeOverwriteDrone',
                         selectedId,
                         title: 'OVERWRITE DRONE?',
                         message: `Drone slots full (${droneMgr.drones.length}/${maxDrones}). Installing ${DRONE_TYPES[selectedId].name} will replace ${oldestName}.`
@@ -457,11 +464,12 @@ export default class UpgradeManager {
                 const upg = UPGRADES.find(u => u.id === selectedId);
                 if (upg && upg.unlockHackId && !hackMgr.unlockedHacks.includes(upg.unlockHackId)) {
                     const maxHacks = player.stats.maxHackSlots || 1;
-                    if (hackMgr.unlockedHacks.length >= maxHacks) {
+                    if (hackMgr.unlockedHacks.length >= maxHacks && (this.game?.isWarningEnabled ? this.game.isWarningEnabled('upgradeOverwriteHack') : true)) {
                         const oldestHackId = hackMgr.unlockedHacks[0];
                         const oldestUpg = UPGRADES.find(u => u.unlockHackId === oldestHackId);
                         const oldestHackName = oldestUpg ? oldestUpg.name : oldestHackId;
                         this.pendingConfirm = {
+                            warningKey: 'upgradeOverwriteHack',
                             selectedId,
                             title: 'OVERWRITE HACK?',
                             message: `Hack slots full (${hackMgr.unlockedHacks.length}/${maxHacks}). Installing ${upg.name} will replace ${oldestHackName}.`
@@ -528,7 +536,7 @@ export default class UpgradeManager {
         ctx.fillRect(0, 0, width, height);
 
         const mw = Math.min(540, width - 40);
-        const mh = 210;
+        const mh = 245;
         const mx = (width - mw) / 2;
         const my = (height - mh) / 2;
 
@@ -539,7 +547,7 @@ export default class UpgradeManager {
         ctx.strokeRect(mx, my, mw, mh);
 
         ctx.fillStyle = '#ff5555';
-        ctx.font = 'bold 26px Orbitron, sans-serif';
+        ctx.font = 'bold 32px "VT323", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(modal.title, width / 2, my + 40);
@@ -560,13 +568,35 @@ export default class UpgradeManager {
         }
         if (cur) lines.push(cur);
         lines.slice(0, 3).forEach((line, i) => {
-            ctx.fillText(line, width / 2, my + 82 + i * 24);
+            ctx.fillText(line, width / 2, my + 78 + i * 24);
         });
+
+        // "Don't show this again" checkbox row
+        const cbSize = 18;
+        const cbLabel = "Don't show this again";
+        ctx.font = '18px "VT323", monospace';
+        const totalCbW = cbSize + 10 + ctx.measureText(cbLabel).width;
+        const cbX = width / 2 - totalCbW / 2;
+        const cbY = my + mh - 96;
+        this._confirmDontShowBounds = { x: cbX - 6, y: cbY - 6, w: totalCbW + 12, h: cbSize + 12 };
+        const cbHover = pointer && pointer.x >= cbX - 6 && pointer.x <= cbX + totalCbW + 6 && pointer.y >= cbY - 6 && pointer.y <= cbY + cbSize + 6;
+
+        ctx.strokeStyle = modal.dontShowAgain ? '#00ffcc' : (cbHover ? '#ffffff' : '#7799a0');
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cbX, cbY, cbSize, cbSize);
+        if (modal.dontShowAgain) {
+            ctx.fillStyle = '#00ffcc';
+            ctx.fillRect(cbX + 4, cbY + 4, cbSize - 8, cbSize - 8);
+        }
+        ctx.textAlign = 'left';
+        ctx.fillStyle = cbHover ? '#ffffff' : '#b8d0d6';
+        ctx.fillText(cbLabel, cbX + cbSize + 10, cbY + cbSize / 2 + 1);
+        ctx.textAlign = 'center';
 
         const btnW = 190;
         const btnH = 44;
         const gap = 24;
-        const btnY = my + mh - btnH - 22;
+        const btnY = my + mh - btnH - 20;
         const yesX = width / 2 - btnW - gap / 2;
         const noX = width / 2 + gap / 2;
 

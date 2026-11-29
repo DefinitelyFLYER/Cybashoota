@@ -642,11 +642,15 @@ export default class DebugManager {
                 this._btn('KILL ALL', () => this.killAllEnemies(), '#ff5555')
             ]));
             b.appendChild(this._section('SPAWN BOSSES'));
-            b.appendChild(this._row(
-                Object.keys(ENEMY_TYPES).filter(k => ENEMY_TYPES[k].isBoss).map(k =>
+            b.appendChild(this._row([
+                ...Object.keys(ENEMY_TYPES).filter(k => ENEMY_TYPES[k].isBoss).map(k =>
                     this._btn(ENEMY_TYPES[k].codexName || k, () => this.spawnEnemy(k, 1), '#ffcc00')
-                )
-            ));
+                ),
+                this._btn('SPAWN FINAL DUO', () => {
+                    const diff = this.game?.getDifficulty?.();
+                    this.game?.getModule('enemies')?.spawnFinalBossDuo(diff?.hpMult || 1);
+                }, '#ff2255')
+            ]));
             b.appendChild(this._section('SPAWN ENEMY (1x / 5x)'));
             Object.keys(ENEMY_TYPES).filter(k => !ENEMY_TYPES[k].isBoss).forEach(k => {
                 b.appendChild(this._row([
@@ -710,11 +714,35 @@ export default class DebugManager {
                 this._btn(`HITBOXES: ${this.showHitboxes ? 'ON' : 'OFF'}`, () => { this.showHitboxes = !this.showHitboxes; this._renderTabBody(); }),
                 this._btn(`TELEMETRY: ${this.showTelemetry ? 'ON' : 'OFF'}`, () => { this.showTelemetry = !this.showTelemetry; this._renderTabBody(); })
             ]));
+            b.appendChild(this._section('DIFFICULTY & PROGRESSION'));
+            const challengedUnlocked = this.game?.isChallengedUnlocked?.() || false;
+            b.appendChild(this._row([
+                this._btn(`CHALLENGED: ${challengedUnlocked ? 'UNLOCKED' : 'LOCKED'}`, () => {
+                    this.game?.setChallengedUnlocked?.(!challengedUnlocked);
+                    this._renderTabBody();
+                }, challengedUnlocked ? '#ff2255' : '#88aabb')
+            ]));
             b.appendChild(this._section('CODEX TESTING (ISOLATED SAVE)'));
             b.appendChild(this._row([
                 this._btn('+50 KILLS ALL ENEMIES', () => codex?.addKillsToAll(50)),
                 this._btn('UNLOCK ALL CODEX', () => codex?.unlockAll(), '#ffcc00'),
                 this._btn('RESET DEBUG CODEX', () => codex?.resetCodex(), '#ff5555')
+            ]));
+            b.appendChild(this._section('DANGER ZONE'));
+            b.appendChild(this._row([
+                this._btn('FULL SAVE WIPE (CLEAR LOCALSTORAGE)', () => {
+                    if (typeof window !== 'undefined' && window.confirm && !window.confirm('Clear ALL saved data (Codex, High Score, Settings, Challenged unlock) and reload?')) {
+                        return;
+                    }
+                    try {
+                        localStorage.clear();
+                    } catch (err) {
+                        console.warn('Could not clear localStorage:', err);
+                    }
+                    if (typeof window !== 'undefined' && window.location?.reload) {
+                        window.location.reload();
+                    }
+                }, '#ff2244')
             ]));
         }
     }

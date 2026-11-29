@@ -1,6 +1,19 @@
-export const CURRENT_VERSION = 'v0.7.2';
+export const CURRENT_VERSION = 'v0.8.0';
 
 const CHANGELOG = [
+    {
+        version: 'v0.8.0',
+        title: 'PROGRESSION REWORK & DIFFICULTIES!',
+        date: '29-11-2026',
+        notes: [
+            'Reworked the enemy spawn timeline with Waves, Subwaves, group bursts, and Endless Mode.',
+            'Added 4 Difficulties (Easy, Normal, Hard, and unlockable CHALLENGED) with adaptive scaling.',
+            'Added extra enemy quirks and upgraded boss attacks on CHALLENGED difficulty.',
+            'Added a new Final Boss.',
+            'Added a game progression bar, Victory / Endless prompt, and an interactive Run Summary.',
+            'Added "Don\'t show this again" options on warning modals and Double Right-Click to Scrap.'
+        ]
+    },
     {
         version: 'v0.7.2',
         title: 'Dynamic camera!',
