@@ -1802,6 +1802,9 @@ export default class MenuManager {
 
         if (this.augmentsTab === 'loadout') {
             this._drawLoadoutTabContent(ctx, w, h, pointer, player, augmentMgr, innerX, innerY, innerW, topAreaH, inspectorH, wrapCardText);
+            if (this.pendingConfirmModal) {
+                this._drawConfirmModal(ctx, w, h, pointer);
+            }
             return;
         }
 

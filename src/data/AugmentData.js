@@ -94,8 +94,8 @@ export const AUGMENT_SET_BONUSES = {
         twoPiece: {
             id: 'titan_2pc',
             name: 'Reactive Plating',
-            description: '+3 Max HP, +1 Defense, and regenerates 1 HP every 25s.',
-            stats: { maxHp: 3, defense: 1 },
+            description: '+2 Max HP, +1 Defense, and regenerates 1 HP every 25s.',
+            stats: { maxHp: 2, defense: 1 },
             regenIntervalMs: 25000
         },
         fourPiece: {
@@ -111,8 +111,8 @@ export const AUGMENT_SET_BONUSES = {
                 id: 'titan_4pc_passive',
                 mode: 'passive',
                 name: 'Immortal Juggernaut',
-                description: 'PASSIVE: +6 Max HP, regenerates 1 HP every 12s, and taking damage or dodging triggers a 10 DMG shockwave.',
-                stats: { maxHp: 6 },
+                description: 'PASSIVE: +4 Max HP, regenerates 1 HP every 12s, and taking Armor damage triggers a 10 DMG shockwave.',
+                stats: { maxHp: 4 },
                 regenIntervalMs: 12000,
                 retaliationShockwave: true
             }
@@ -313,9 +313,9 @@ export const AUGMENTS = [
         slot: AUGMENT_SLOTS.LEGS,
         type: 'TITAN',
         rarity: 'Rare',
-        description: '+4 Max HP, but -10% Move Speed.',
+        description: '+3 Max HP, but -10% Move Speed.',
         weight: 40,
-        stats: { maxHp: 4 },
+        stats: { maxHp: 3 },
         multipliers: { moveSpeed: -0.1 }
     }),
     createAugment({
@@ -358,9 +358,9 @@ export const AUGMENTS = [
         slot: AUGMENT_SLOTS.CORE,
         type: 'TITAN',
         rarity: 'Epic',
-        description: '+5 Max HP and +1 Defense.',
+        description: '+3 Max HP and +1 Defense.',
         weight: 25,
-        stats: { maxHp: 5, defense: 1 }
+        stats: { maxHp: 3, defense: 1 }
     }),
     createAugment({
         id: 'aug_core_quantum_nexus',

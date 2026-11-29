@@ -80,7 +80,8 @@ export default class SpawnDirector {
     }
 
     _resolveWave(seconds) {
-        const scripted = SPAWN_TIMELINE.find(w => seconds >= w.start && seconds < w.end);
+        const safeSec = Math.max(0, seconds);
+        const scripted = SPAWN_TIMELINE.find(w => safeSec >= w.start && safeSec < w.end);
         if (scripted) {
             this.isEndless = false;
             this.endlessWaveNumber = 0;
@@ -90,7 +91,7 @@ export default class SpawnDirector {
         const lastWave = SPAWN_TIMELINE[SPAWN_TIMELINE.length - 1];
         const scriptedEnd = lastWave ? lastWave.end : 600;
 
-        if (!this.finalBossDefeated) {
+        if (!this.finalBossDefeated && safeSec >= scriptedEnd) {
             this.isEndless = false;
             this.endlessWaveNumber = 0;
             return {

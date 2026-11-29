@@ -1,6 +1,17 @@
-export const CURRENT_VERSION = 'v0.8.1';
+export const CURRENT_VERSION = 'v0.8.2';
 
 const CHANGELOG = [
+    {
+        version: 'v0.8.2',
+        title: 'SMALL TWEAKS & FIXES',
+        date: '29-11-2026',
+        notes: [
+            'Added a new effect to the Final Boss.',
+            'Rebalanced Titan Augments.',
+            'Tweaked Firewall Warden.',
+            'Fixed some bugs.'
+        ]
+    },
     {
         version: 'v0.8.1',
         title: 'ACHIEVEMENTS!',

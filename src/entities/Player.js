@@ -298,7 +298,7 @@ export default class Player {
                     this.triggerShockwave({ maxRadius: 1.8 * (this.game?.UNIT_SIZE || 100), duration: 500, damage: 8, color: '#4488ff' });
                 }
             }
-            if (augmentMgr) augmentMgr.onPlayerDamagedOrDodged(false);
+            if (augmentMgr) augmentMgr.onPlayerDamagedOrDodged(false, true);
             return;
         }
 

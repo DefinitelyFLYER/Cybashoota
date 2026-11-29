@@ -1,4 +1,4 @@
-import { ENEMY_TYPES, BOSS_MILESTONES } from '../data/EnemyTypes.js';
+import { ENEMY_TYPES } from '../data/EnemyTypes.js';
 import { SPAWN_TIMELINE } from '../data/SpawnTimeline.js';
 import { UPGRADES } from '../data/UpgradeData.js';
 import { DRONE_UPGRADES } from '../data/DroneUpgradeData.js';
@@ -156,10 +156,10 @@ export default class DebugManager {
 
         director.gameTime = phase.start * 1000;
         director.currentPhase = phase;
-        director._triggeredBossMilestones.clear();
-        BOSS_MILESTONES.forEach((m, idx) => {
-            if (phase.start >= m.timeSec) {
-                director._triggeredBossMilestones.add(idx);
+        director._triggeredBossWaves?.clear();
+        SPAWN_TIMELINE.forEach((w, idx) => {
+            if (idx < phaseIndex && w.boss) {
+                director._triggeredBossWaves?.add(w.id);
             }
         });
         if (enemyMgr) {

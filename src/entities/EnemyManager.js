@@ -272,6 +272,13 @@ export default class EnemyManager {
         const sep = this._calculateSeparation(e);
         const soft = this._calculateSoftPlayerCollision(e, player);
 
+        // Stunned Final Boss (friendly-fire collision)
+        if (e.bossStunTimer > 0) {
+            e.bossStunTimer -= deltaTime;
+            e.x += sep.x * deltaTime;
+            e.y += sep.y * deltaTime;
+            return;
+        }
         // Dasher or Boss charge / beam / sweep / slam override movement
         if (
             e.dashState === 'charging' ||
@@ -297,6 +304,32 @@ export default class EnemyManager {
             e.x += e.bossChargeDirX * bSpeed * scaledDt;
             e.y += e.bossChargeDirY * bSpeed * scaledDt;
             this._emitDashTrail(e, e.bossChargeDirX, e.bossChargeDirY, deltaTime, true);
+            if (e.isFinalBoss) {
+                for (const other of this.enemies) {
+                    if (other === e || !other.isFinalBoss || other.currentHp <= 0 || other.bossStunTimer > 0) continue;
+                    if (Math.hypot(other.x - e.x, other.y - e.y) <= (e.size + other.size) * 0.52) {
+                        e.bossChargeState = 'idle';
+                        e.bossChargeTimer = 0;
+                        other.bossStunTimer = 2200;
+                        other.bossBeam = null;
+                        other.bossSweep = null;
+                        other.bossSlamTimer = 0;
+                        other.bossChargeState = 'idle';
+                        const ffDmg = Math.max(50, Math.round(other.maxHp * 0.08));
+                        other.currentHp = Math.max(1, other.currentHp - ffDmg);
+                        this.totalDamageDealt += ffDmg;
+                        const particles = this.game.getModule('particles');
+                        if (particles) particles.emit(other.x, other.y, '#ffcc00', 28);
+                        const cam = this.game.getModule('camera');
+                        if (cam) cam.addShake(0.45);
+                        const ui = this.game.getModule('ui');
+                        if (ui && ui.showNotification) {
+                            ui.showNotification(`FRIENDLY FIRE! ${(other.codexName || 'BOSS').toUpperCase()} STUNNED (-${ffDmg} HP)`, '#ffcc00');
+                        }
+                        break;
+                    }
+                }
+            }
             if (e.specialType === 'BOSS_FINAL_PHANTOM' || e.isEmpowered) {
                 e._dashFireTimer = (e._dashFireTimer || 0) - deltaTime;
                 if (e._dashFireTimer <= 0) {
@@ -1397,7 +1430,7 @@ export default class EnemyManager {
     }
 
     _updateBossBehavior(e, player, deltaTime) {
-        if (this.game.isSignalJammed) return;
+        if (this.game.isSignalJammed || e.bossStunTimer > 0) return;
         const cfg = e.bossConfig || {};
         const pm = this.game.getModule('projectiles');
         const particles = this.game.getModule('particles');
@@ -2157,6 +2190,32 @@ export default class EnemyManager {
                 ctx.beginPath();
                 ctx.arc(drawX, drawY, rad * pct, 0, Math.PI * 2);
                 ctx.fill();
+                ctx.restore();
+            }
+
+            // Stunned Final Boss visual ring + orbiting sparks
+            if (e.bossStunTimer > 0) {
+                ctx.save();
+                const pulse = 0.65 + 0.35 * Math.sin(Date.now() * 0.02);
+                const stunR = e.size * 0.78;
+                ctx.strokeStyle = `rgba(255, 220, 40, ${pulse.toFixed(2)})`;
+                ctx.lineWidth = 3;
+                ctx.setLineDash([10, 8]);
+                ctx.beginPath();
+                ctx.arc(drawX, drawY, stunR, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                const baseA = Date.now() * 0.008;
+                ctx.fillStyle = '#ffee55';
+                for (let s = 0; s < 3; s++) {
+                    const a = baseA + (Math.PI * 2 / 3) * s;
+                    ctx.beginPath();
+                    ctx.arc(drawX + Math.cos(a) * stunR, drawY + Math.sin(a) * stunR, 5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.font = 'bold 18px "VT323", monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('STUNNED', drawX, drawY - e.size * 0.85);
                 ctx.restore();
             }
 

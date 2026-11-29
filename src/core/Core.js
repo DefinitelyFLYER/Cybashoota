@@ -211,6 +211,7 @@ export default class Game {
     _gameLoop(timestamp) {
         const rawDelta = timestamp - this.lastTime;
         let deltaTime = rawDelta;
+        if (deltaTime < 0) deltaTime = 0;
         if (deltaTime > 100) deltaTime = 16; 
         this.lastTime = timestamp;
 

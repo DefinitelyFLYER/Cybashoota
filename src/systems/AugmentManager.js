@@ -1354,7 +1354,7 @@ export default class AugmentManager {
         this.wraithCritTimer = 0;
     }
 
-    onPlayerDamagedOrDodged(wasDodged) {
+    onPlayerDamagedOrDodged(wasDodged, armorBlocked = false) {
         const player = this.game?.getModule('player');
         if (!player) return;
         const synergyMgr = this.game?.getModule('synergies');
@@ -1370,7 +1370,7 @@ export default class AugmentManager {
             if (synergyMgr) synergyMgr.triggerCyberOverload();
         }
 
-        if (this.activeFourPieceType === 'TITAN' && this.fourPieceChoice === 'passive') {
+        if (armorBlocked && this.activeFourPieceType === 'TITAN' && this.fourPieceChoice === 'passive') {
             player.triggerShockwave({
                 maxRadius: 380,
                 duration: 1000,

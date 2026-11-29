@@ -229,7 +229,7 @@ export const ENEMY_TYPES = {
             skillCooldown: 3200,
             novaCount: 14,
             novaSpeed: 0.42,
-            chargeTime: 900,
+            chargeTime: 600,
             dashTime: 650,
             dashSpeed: 0.78
         }
@@ -342,9 +342,3 @@ export const ENEMY_CODEX_IDS = Object.keys(ENEMY_TYPES)
         return (ENEMY_TYPES[a].scoreValue || 0) - (ENEMY_TYPES[b].scoreValue || 0);
     });
 export const BOSS_CODEX_IDS = Object.keys(ENEMY_TYPES).filter(id => ENEMY_TYPES[id].isBoss);
-export const BOSS_MILESTONES = [
-    { timeSec: 180, bossId: 'BOSS_WARDEN', hpScale: 1.0 },
-    { timeSec: 360, bossId: 'BOSS_PHANTOM', hpScale: 1.0 },
-    { timeSec: 540, bossId: 'BOSS_OVERMIND', hpScale: 1.0 },
-    { timeSec: 720, bossId: 'BOSS_OVERMIND', hpScale: 1.5 }
-];
